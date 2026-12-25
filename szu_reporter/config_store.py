@@ -183,9 +183,9 @@ def validate_config(config: dict) -> list:
         if value is None:
             value = ''
         if not isinstance(value, str):
-            errors.append(f'{key} 必须是字符串，当前值: {value!r}')
+            errors.append(f'{key} 必须是字符串')
         elif value and not (value.startswith('http://') or value.startswith('https://')):
-            errors.append(f'{key} 必须是 http:// 或 https:// 开头的本机代理地址，当前值: {value}')
+            errors.append(f'{key} 必须是 http:// 或 https:// 开头的本机代理地址')
 
     retries = config.get('push_retries')
     if (isinstance(retries, bool) or not isinstance(retries, int)

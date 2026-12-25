@@ -21,6 +21,7 @@ class LinuxInstallTests(unittest.TestCase):
                         PATH=f'{self.home}:/usr/bin:/bin', APP_DIR='', EGRESS_DIR='')
         self.stub(self.home / 'crontab', """
 if [ "$1" = -l ]; then
+  if [ -n "${ERROR:-}" ]; then echo "$ERROR" >&2; exit 1; fi
   if [ -f "$HOME/table" ]; then cat "$HOME/table"; exit 0; fi
   echo "${ERROR:-no crontab for $(id -un)}" >&2
   exit 1
@@ -57,12 +58,12 @@ cat > "$HOME/table"
         self.assertNotEqual(self.execute('deploy/install-cron.sh').returncode, 0)
         self.assertEqual(self.table.read_text(), original)
 
-    def test_fresh_install_and_cron_share_venv(self):
+    def prepare_stage(self):
         stage = self.home / 'stage'
         for name in ('install', 'start', 'stop', 'status'):
             self.stub(stage / 'deploy' / f'egress-{name}.sh', 'exit 0')
-        sources = ['deploy/run-once.sh', 'deploy/install-cron.sh', 'main.py',
-                   'docs/config.example.json', 'tests/__init__.py']
+        sources = ['deploy/board-install.sh', 'deploy/run-once.sh', 'deploy/install-cron.sh', 'main.py',
+                   'docs/config.example.json', 'tests/__init__.py', 'tests/test_linux_install.py']
         sources.extend(path.relative_to(ROOT) for path in (ROOT / 'szu_reporter').glob('*.py'))
         for name in sources:
             (stage / name).parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +75,10 @@ cp "$HOME/fake-python" "$3/bin/python"
 """)
         self.stub(self.home / 'fake-python', 'echo "$0 $*" >> "$HOME/calls"')
         self.stub(self.home / 'timeout', 'echo "$*" > "$HOME/timeout"; shift 3; exec "$@"')
+        return stage, sources
+
+    def test_fresh_install_and_cron_share_venv(self):
+        stage, sources = self.prepare_stage()
         for script, args in [('deploy/board-install.sh', [stage]), (self.app / 'deploy/run-once.sh', [])]:
             result = self.execute(script, *args)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -85,3 +90,71 @@ cp "$HOME/fake-python" "$3/bin/python"
         self.assertIn('.venv/bin/python -m unittest', calls)
         self.assertIn('.venv/bin/python main.py --once', calls)
         self.assertIn('--kill-after=15s', (self.home / 'timeout').read_text())
+
+    def prepare_upgrade(self):
+        stage, _ = self.prepare_stage()
+        self.app.mkdir()
+        for path in ('main.py', 'config.json', 'electricity_history.csv', 'last_success_date.txt'):
+            (self.app / path).write_text('original')
+        self.table.write_text('0 1 * * * backup\n')
+        return stage
+
+    def assert_unchanged(self):
+        for path in ('main.py', 'config.json', 'electricity_history.csv', 'last_success_date.txt'):
+            self.assertEqual((self.app / path).read_text(), 'original')
+        self.assertFalse((self.app / 'szu_reporter/reporting.py').exists())
+        self.assertEqual(self.table.read_text(), '0 1 * * * backup\n')
+
+    def test_incomplete_stage_rejected_before_install(self):
+        stage = self.prepare_upgrade()
+        (stage / 'szu_reporter/reporting.py').unlink()
+        result = self.execute('deploy/board-install.sh', stage)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.home / 'calls').exists())
+        self.assert_unchanged()
+
+    def test_dependency_failure_restores_venv(self):
+        stage = self.prepare_upgrade()
+        python = self.app / '.venv/bin/python'
+        self.stub(python, 'echo changed > "$HOME/szu-electricity-reporter/.venv/version"; exit 4')
+        version = python.parents[1] / 'version'
+        version.write_text('old')
+        result = self.execute('deploy/board-install.sh', stage)
+        self.assertEqual(result.returncode, 4)
+        self.assertEqual(version.read_text(), 'old')
+        self.assert_unchanged()
+
+    def test_copy_failure_restores_original_files(self):
+        stage = self.prepare_upgrade()
+        self.stub(self.home / 'cp', """
+case "$*" in
+  *stage/docs/config.example.json*) exit 42 ;;
+esac
+exec /bin/cp "$@"
+""")
+        result = self.execute('deploy/board-install.sh', stage)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('回滚', result.stderr)
+        self.assert_unchanged()
+
+    def test_self_test_failure_restores_egress_and_application(self):
+        stage = self.prepare_upgrade()
+        old = self.home / '.local/lib/szu-egress/start.sh'
+        self.stub(old, 'echo original')
+        self.stub(self.home / 'fake-python', 'if [ "$2" = unittest ]; then exit 9; fi')
+        result = self.execute('deploy/board-install.sh', stage)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('回滚', result.stderr)
+        self.assertEqual(old.read_text(), '#!/bin/bash\necho original')
+        self.assert_unchanged()
+
+    def test_cron_failure_restores_previous_package(self):
+        stage = self.prepare_upgrade()
+        self.env['ERROR'] = 'cannot read cron'
+        module = self.app / 'szu_reporter/charts.py'
+        module.parent.mkdir()
+        module.write_text('old module')
+        result = self.execute('deploy/board-install.sh', stage)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(module.read_text(), 'old module')
+        self.assert_unchanged()

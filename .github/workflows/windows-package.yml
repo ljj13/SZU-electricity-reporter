@@ -1,4 +1,4 @@
-name: Windows package
+name: Windows and Linux packages
 on:
   workflow_dispatch:
   push:
@@ -26,3 +26,67 @@ jobs:
           name: windows-exe
           path: dist/szu-electricity-reporter.exe
           if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - name: Package and test Linux source distribution
+        run: |
+          mkdir dist
+          git archive --format=tar.gz --prefix=szu-electricity-reporter/ \
+            -o dist/szu-electricity-reporter-linux-source.tar.gz HEAD \
+            main.py szu_reporter tests deploy docs requirements.txt README.md CHANGELOG.md LICENSE .gitignore
+          tar xzf dist/szu-electricity-reporter-linux-source.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/szu-electricity-reporter"
+          python -m unittest discover -s tests -t .
+          python main.py --help
+      - name: Build and check x86-64 executable
+        run: |
+          python -m PyInstaller --onefile --name szu-electricity-reporter main.py
+          tar czf dist/szu-electricity-reporter-linux-x86_64.tar.gz \
+            README.md LICENSE docs/config.example.json -C dist szu-electricity-reporter
+          mkdir "$RUNNER_TEMP/smoke"
+          tar xzf dist/szu-electricity-reporter-linux-x86_64.tar.gz -C "$RUNNER_TEMP/smoke"
+          binary="$RUNNER_TEMP/smoke/szu-electricity-reporter"
+          test "$("$binary" --version)" = "szu-electricity-reporter $(python main.py --version | cut -d' ' -f2)"
+          "$binary" --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  attach:
+    needs: [package, linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: assets
+      - name: Attach files to draft and verify round trip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd assets
+          sha256sum szu-electricity-reporter.exe szu-electricity-reporter-linux-{source,x86_64}.tar.gz > SHA256SUMS
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --title "SZU Electricity Reporter $TAG" --notes "Release candidate"
+          fi
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          gh release upload "$TAG" szu-electricity-reporter.exe *.tar.gz SHA256SUMS
+          gh release download "$TAG" -D ../verified
+          cd ../verified
+          cmp SHA256SUMS ../assets/SHA256SUMS
+          sha256sum -c SHA256SUMS

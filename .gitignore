@@ -25,3 +25,5 @@ build/
 .planning/
 deploy/config.yaml
 deploy/mihomo
+last_success_date.txt.receipt
+.install.lock

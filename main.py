@@ -20,7 +20,7 @@ from szu_reporter.atomic_file import write_text as _atomic_write_text
 from szu_reporter.reporting import egress_options, log_egress_summary, processingData, run_report
 from szu_reporter.run_state import (
     LOG_FILE, RUN_STATE_FILE, acquire_single_instance_lock, already_done_today,
-    record_error, release_single_instance_lock, run_once_per_day,
+    record_error, redact_secrets, release_single_instance_lock, run_once_per_day,
 )
 
 
@@ -51,6 +51,11 @@ EXIT_TASK_FAILED = 1    # 采集/推送任务失败
 EXIT_CONFIG = 2         # 配置缺失或非法
 EXIT_PUSH_FAILED = 3    # --test-push 推送失败
 
+class _SafeFormatter(logging.Formatter):
+    def format(self, record):
+        return redact_secrets(super().format(record))
+
+
 logger = logging.getLogger('electricity')
 logger.setLevel(logging.DEBUG)
 
@@ -59,13 +64,13 @@ _console_handler = None
 if sys.stdout:
     _console_handler = logging.StreamHandler(sys.stdout)
     _console_handler.setLevel(logging.INFO)
-    _console_handler.setFormatter(logging.Formatter('[%(levelname)s] %(message)s'))
+    _console_handler.setFormatter(_SafeFormatter('[%(levelname)s] %(message)s'))
     logger.addHandler(_console_handler)
 
 # 文件 handler（按天轮转，保留 7 天）
 _fh = TimedRotatingFileHandler(LOG_FILE, when='midnight', backupCount=7, encoding='utf-8')
 _fh.setLevel(logging.DEBUG)
-_fh.setFormatter(logging.Formatter(
+_fh.setFormatter(_SafeFormatter(
     '%(asctime)s [%(levelname)s] %(message)s', datefmt='%Y-%m-%d %H:%M:%S'))
 _fh.suffix = '%Y-%m-%d'
 logger.addHandler(_fh)
@@ -174,7 +179,7 @@ def run_test_push(config: dict) -> int:
     return EXIT_OK
 
 
-__version__ = '1.1.1'
+__version__ = '1.1.2'
 
 
 # ── 主入口 ───────────────────────────────────────────────

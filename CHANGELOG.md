@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [v1.1.2] - 2026-12-26
+
+- 日志、异常记录和测试推送不再回显 SendKey、代理凭据及服务端原始响应。
+- 每日成功状态增加独立日期记录，兼容损坏或非 UTF-8 状态。无法写入时告警并在进程内去重。
+- Linux 安装前检查文件并加锁，复制、依赖安装、自测或 cron 安装失败时回滚应用、虚拟环境及出口脚本。
+- 新增 Linux x86-64 可执行包、跨架构源码包和发布文件校验清单。
+
 - 将业务模块集中到 `szu_reporter/`，保留 `python main.py` 入口及原有运行数据路径。
 - Windows 辅助脚本移至 `deploy/windows/`，Linux 定时入口移至 `deploy/run-once.sh`，示例配置移至 `docs/config.example.json`。
 

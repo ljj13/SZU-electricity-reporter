@@ -41,7 +41,7 @@ def send(key_url: str, data: dict, egress=None, proxy_url: str = None,
         'desp': data.get('desp', ''),
     }
 
-    logger.info('正在推送至 Server酱 Turbo: %s', _mask_sendkey(sendkey))
+    logger.info('正在推送至 Server酱 Turbo')
     try:
         resp, used = net_egress.request(
             'POST', url,
@@ -57,25 +57,21 @@ def send(key_url: str, data: dict, egress=None, proxy_url: str = None,
         resp = exc.response
         if resp is None:
             raise
-        message = ''
-        try:
-            message = resp.json().get('message', '')
-        except ValueError:
-            message = resp.text[:120]
-        logger.error('Server酱返回 HTTP %s: %s', resp.status_code, message)
+        logger.error('Server酱返回 HTTP %s', resp.status_code)
         return False
 
     logger.info('推送响应来自出口 %s (HTTP %s)', used, resp.status_code)
     try:
         result = resp.json()
     except ValueError:
-        logger.error('Server酱返回非 JSON 响应: %s', resp.text[:200])
+        logger.error('Server酱返回非 JSON 响应')
         return False
 
-    if result.get('code') == 0:
+    code = result.get('code') if isinstance(result, dict) else None
+    if code == 0:
         logger.info('Server酱推送成功')
         return True
-    logger.error('Server酱推送失败: %s', result.get('message', '未知错误'))
+    logger.error('Server酱推送失败，错误码: %s', code if isinstance(code, int) else '未知')
     return False
 
 

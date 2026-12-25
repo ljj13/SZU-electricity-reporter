@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import time
+from urllib.parse import urlsplit
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 import requests
@@ -121,7 +122,24 @@ def short_error(exc: BaseException) -> str:
             if marker in text:
                 return 'ConnectionError: %s' % marker
         return 'ConnectionError'
-    return '%s: %s' % (type(exc).__name__, exc)
+    return type(exc).__name__
+
+
+def _proxy_origin(url):
+    """只显示协议、主机和端口，禁止回显身份信息、路径及查询参数。"""
+    if not url:
+        return '未配置'
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        if not host or parsed.scheme not in ('http', 'https'):
+            return '地址无效'
+        if ':' in host:
+            host = f'[{host}]'
+        port = f':{parsed.port}' if parsed.port is not None else ''
+        return f'{parsed.scheme}://{host}{port}'
+    except ValueError:
+        return '地址无效'
 
 
 def describe(spec, proxy_url: Optional[str] = None,
@@ -133,7 +151,7 @@ def describe(spec, proxy_url: Optional[str] = None,
         if token == EGRESS_DIRECT:
             parts.append('direct')
         else:
-            parts.append('%s(%s)' % (token, urls.get(token) or '未配置'))
+            parts.append('%s(%s)' % (token, _proxy_origin(urls.get(token))))
     return ' -> '.join(parts) if parts else 'direct'
 
 
@@ -169,7 +187,7 @@ def request(method: str, url: str, *, egress, proxy_url: Optional[str] = None,
         try:
             for attempt in range(1, attempts + 1):
                 try:
-                    logger.debug('HTTP %s %s (出口=%s, 第%d次)', method, url, token, attempt)
+                    logger.debug('HTTP %s (出口=%s, 第%d次)', method, token, attempt)
                     resp = session.request(method, url, timeout=request_timeout, **kwargs)
                     resp.raise_for_status()
                     return resp, token

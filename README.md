@@ -91,6 +91,12 @@ api.open-meteo.com（天气）  ── proxy(127.0.0.1:7899) -> fallback(127.0.0
 
 #### 1. Linux 设备端安装
 
+从 [Releases](https://github.com/ljj13/SZU-electricity-reporter/releases/latest) 下载，使用 `sha256sum -c SHA256SUMS --ignore-missing` 核对下载文件。
+
+- x86-64 桌面或服务器（glibc 2.35 及以上）可解压 `szu-electricity-reporter-linux-x86_64.tar.gz`，将 `docs/config.example.json` 复制为可执行文件同目录的 `config.json` 并填写，运行 `./szu-electricity-reporter --dry-run --once`。已有配置请保留。
+- ARM 和其他支持 Python 3.10–3.13 的设备可用 `szu-electricity-reporter-linux-source.tar.gz`。解压后进入项目目录，创建虚拟环境、安装 `requirements.txt`，再运行 `python main.py --dry-run --once`。
+- 下方自动部署脚本适用于已有 ShellCrash 内核与订阅的设备。请从独立的源码暂存目录运行，预装 `flock`、GNU coreutils 和 cron。升级前要为现有虚拟环境的临时备份预留空间，使用普通目录形式的 `.venv`。
+
 ```bash
 # 复制源码到目标设备目录后执行
 bash deploy/board-install.sh /path/to/staging
@@ -124,7 +130,7 @@ python main.py --dry-run --once      # 全流程抓取与分析演练（每天�
 python main.py --test-push           # 受控连通性测试（发送一条标注测试的消息，不占日报名额）
 python main.py --once                # 触发一次日常推送（受每日去重约束）
 python main.py --once --force        # 忽略今日记录强制推送一次
-python -m unittest discover -s tests -t .  # 运行全套 133 项自动化测试
+python -m unittest discover -s tests -t .  # 运行全套 147 项自动化测试
 
 bash ~/.local/lib/szu-egress/status.sh  # 检查出口状态与内网/Server酱/天气三目标连通性
 bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
@@ -198,6 +204,9 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 ---
 
 ## 注意事项
+
+- 旧版调试日志可能含完整 SendKey。不要公开历史日志，若曾分享则请更换 SendKey 和可能受影响的代理凭据。
+- 正式推送成功后另存 `last_success_date.txt.receipt`，只记录日期。主状态和备用记录任一有效即可去重。两者都无法写入时仅能在当前进程内去重，应尽快修复磁盘或权限问题。手动重发请用 `--force`。
 
 - `--dry-run` 和 `--test-push` 互斥。配置中开启 `dry_run` 时，测试推送也会被拒绝，退出码为 2。
 - CSV 保存完整日期和抄表间隔 `interval_days`。跨日用电按区间平均分配到各自然日，旧版 CSV 按相邻记录推算间隔。只有月日的旧记录仍需推断年份。
