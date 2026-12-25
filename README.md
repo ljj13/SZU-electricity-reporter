@@ -101,7 +101,7 @@ Windows 远程部署前将下载的 Linux 文件保留原名放进项目 `dist/`
 | `--force` | 忽略今日已成功执行的记录，强制运行一次 |
 | `--test-push` | 仅发送一条标注为测试的消息以验证推送通道连通性，不写入成功状态，不影响当日正式日报 |
 | `--quiet` | 关闭 stdout 输出（用于 Linux cron 或静默后台调用，应用日志仍正常记入 `electricity.log`） |
-| `--configure` | Windows 打开原生配置窗口，Linux 和 macOS 桌面可选用系统 Tcl/Tk 8.6（tclsh），不可用时创建缺失的模板并显示路径 |
+| `--configure` | Windows 打开原生配置窗口，Linux 和 macOS 桌面可选用系统 Tcl/Tk 8.5+（tclsh），不可用时创建缺失的模板并显示路径 |
 
 退出码为 0 表示完成或跳过，1 为任务失败，2 为配置或参数错误，3 为测试推送失败。`--dry-run` 与 `--test-push` 互斥。使用 `remind_daily` 常驻时启动立即运行一次，之后在本地时间指定整点运行。单实例锁与 v1 共用。
 

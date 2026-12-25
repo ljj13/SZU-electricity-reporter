@@ -49,7 +49,7 @@ func formInput(values []string) string {
 	var script strings.Builder
 	script.WriteString("encoding system utf-8\nfconfigure stdin -encoding utf-8\n")
 	for i, v := range values {
-		fmt.Fprintf(&script, "set field(%d) [encoding convertfrom utf-8 [binary decode hex {%x}]]\n", i, v)
+		fmt.Fprintf(&script, "set field(%d) [encoding convertfrom utf-8 [binary format H* {%x}]]\n", i, v)
 	}
 	return script.String() + desktopForm
 }

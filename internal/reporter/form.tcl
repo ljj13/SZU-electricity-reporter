@@ -1,4 +1,4 @@
-if {[catch {package require Tk 8.6}]} {exit 2}
+if {[catch {package require Tk}]} {exit 2}
 wm title . "SZU 宿舍电量提醒配置"
 wm protocol . WM_DELETE_WINDOW {exit 0}
 set i 0
@@ -21,6 +21,7 @@ if {$field(9) ne ""} {tk_messageBox -icon error -message $field(9)}
 vwait action
 puts $action
 for {set i 0} {$i < 9} {incr i} {
-    puts [binary encode hex [encoding convertto utf-8 $field($i)]]
+    binary scan [encoding convertto utf-8 $field($i)] H* value
+    puts $value
 }
 exit 0

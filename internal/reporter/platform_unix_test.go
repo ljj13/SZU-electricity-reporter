@@ -17,7 +17,7 @@ func TestDesktopForm(t *testing.T) {
 	original := desktopForm
 	defer func() { desktopForm = original }()
 	if os.Getenv("SZU_TEST_GUI") == "1" {
-		desktopForm = "after 150 {set field(7) 1; .run invoke}\n" + original
+		desktopForm = strings.Replace(original, "vwait action", "after idle {set field(7) 1; .run invoke}\nvwait action", 1)
 	} else {
 		// Exercise the Tcl data protocol without a display.
 		desktopForm = "set field(7) 1\nset action run\n" + original[strings.Index(original, "puts $action"):]
