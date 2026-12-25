@@ -15,7 +15,7 @@ class ProcessingDataTests(unittest.TestCase):
         ]
         data = main.processingData(raw)
 
-        self.assertEqual([row['date'] for row in data], ['12-20', '12-17'])
+        self.assertEqual([row['date'] for row in data], ['2026-12-20', '2026-12-17'])
         self.assertEqual(data[0]['cost'], '-')
         self.assertAlmostEqual(data[1]['cost'], (21.41 - 15.70) / 3)
         self.assertAlmostEqual(data[1]['rest'], 21.41)
@@ -40,13 +40,13 @@ class ProcessingDataTests(unittest.TestCase):
         by_date = {row['date']: row for row in data}
 
         self.assertEqual([row['date'] for row in data],
-                         ['12-15', '12-14', '12-11', '12-10'])
+                         ['2026-12-15', '2026-12-14', '2026-12-11', '2026-12-10'])
         self.assertEqual(data[0]['cost'], '-')
-        self.assertAlmostEqual(by_date['12-14']['cost'], 5.0)
-        self.assertAlmostEqual(by_date['12-14']['charge'], 10.0)
-        self.assertAlmostEqual(by_date['12-14']['rest'], 60.0)
-        self.assertAlmostEqual(by_date['12-11']['cost'], 10.0)
-        self.assertAlmostEqual(by_date['12-10']['cost'], 10.0)
+        self.assertAlmostEqual(by_date['2026-12-14']['cost'], 5.0)
+        self.assertAlmostEqual(by_date['2026-12-14']['charge'], 10.0)
+        self.assertAlmostEqual(by_date['2026-12-14']['rest'], 60.0)
+        self.assertAlmostEqual(by_date['2026-12-11']['cost'], 10.0)
+        self.assertAlmostEqual(by_date['2026-12-10']['cost'], 10.0)
 
     def test_gap_across_year_boundary_uses_real_calendar_days(self):
         raw = [
@@ -54,7 +54,7 @@ class ProcessingDataTests(unittest.TestCase):
             ['2027-01-02', 14.0, 0.0, 0.0],
         ]
         data = main.processingData(raw)
-        self.assertEqual(data[1]['date'], '12-30')
+        self.assertEqual(data[1]['date'], '2026-12-30')
         self.assertAlmostEqual(data[1]['cost'], 2.0)
 
     def test_duplicate_date_keeps_last_record_without_negative_cost(self):
@@ -65,14 +65,14 @@ class ProcessingDataTests(unittest.TestCase):
             ['2026-12-12', 85.0, 0.0, 0.0],
         ]
         data = main.processingData(raw)
-        self.assertEqual([row['date'] for row in data], ['12-12', '12-11', '12-10'])
+        self.assertEqual([row['date'] for row in data], ['2026-12-12', '2026-12-11', '2026-12-10'])
         self.assertAlmostEqual(data[1]['cost'], 5.0)
         self.assertAlmostEqual(data[2]['cost'], 10.0)
 
     def test_single_and_empty_inputs(self):
         self.assertEqual(main.processingData([]), [])
         self.assertEqual(main.processingData([['2026-12-25', 8.29, 0.0, 0.0]]), [
-            {'date': '12-25', 'cost': '-', 'rest': 8.29, 'charge': '-'},
+            {'date': '2026-12-25', 'cost': '-', 'rest': 8.29, 'charge': '-'},
         ])
 
     def test_invalid_date_is_rejected_with_context(self):
@@ -81,7 +81,7 @@ class ProcessingDataTests(unittest.TestCase):
 
 
 def usage_rows(rates, start_rest):
-    """按给定日耗序列构造 MM-DD 格式的、最新日期在前的记录。"""
+    """按给定日耗序列构造 ISO 日期格式的、最新日期在前的记录。"""
     rows = []
     rest = float(start_rest)
     first_day = datetime.date(2026, 12, 1)
@@ -97,6 +97,17 @@ def usage_rows(rates, start_rest):
 
 
 class PredictionTests(unittest.TestCase):
+    def test_charges_do_not_reduce_predicted_usage(self):
+        data = main.processingData([
+            ['2025-01-01', 100, 0, 0],
+            ['2025-01-02', 98, 0, 8],
+            ['2025-01-03', 96, 0, 16],
+            ['2025-01-04', 86, 0, 16],
+        ])
+        prediction = charts.predict_usage(data)
+        self.assertEqual(prediction.daily_usage, 10)
+        self.assertEqual(prediction.days, 9)
+
     def test_sustained_rise_is_kept_as_new_usage_level(self):
         prediction = charts.predict_usage(
             usage_rows([5, 5, 5, 5, 5, 20, 20], start_rest=225), reserve=20)

@@ -45,24 +45,28 @@ def predict_usage(data: list, reserve: float = 0, max_samples: int = 7):
         try:
             date = _parse_date(row.get('date', ''))
         except (TypeError, ValueError):
-                continue
+            continue
         records.append({
             'date': date,
             'rest': float(row['rest']),
+            'cost': row.get('cost'),
         })
 
     records.sort(key=lambda item: item['date'])
     if len(records) < 2:
         return None
 
-    # 日耗只取决于相邻两天的剩余电量差，与是否充值无关；
-    # 充值当天剩余电量上升，得到的负日耗会被自然过滤。
+    # 区间起始行的 cost 已计入充值并按日折算。兼容仅提供余额的旧调用。
     daily_rates = []
     for previous, current in zip(records, records[1:]):
         elapsed_days = (current['date'] - previous['date']).days
         if elapsed_days <= 0:
             continue
-        daily_usage = (previous['rest'] - current['rest']) / elapsed_days
+        daily_usage = previous['cost']
+        if daily_usage is None:
+            daily_usage = (previous['rest'] - current['rest']) / elapsed_days
+        if not isinstance(daily_usage, (int, float)) or not math.isfinite(daily_usage):
+            continue
         if daily_usage > 0:
             daily_rates.append(daily_usage)
 
@@ -156,7 +160,7 @@ def _calc_range(values: list, padding_ratio: float = 0.1):
 def build_rest_chart_url(data: list):
     """生成剩余电量折线图，Y 轴自适应；无数据时返回 None。"""
     ordered = list(reversed(data))
-    labels = [row['date'] for row in ordered]
+    labels = [row['date'][-5:] for row in ordered]
     values = [row['rest'] for row in ordered]
     if not values:
         return None
@@ -172,7 +176,7 @@ def build_cost_chart_url(data: list):
     filtered = [row for row in ordered if isinstance(row['cost'], (int, float))]
     if not filtered:
         return None
-    labels = [row['date'] for row in filtered]
+    labels = [row['date'][-5:] for row in filtered]
     cost_values = [row['cost'] for row in filtered]
     temp_values = [row.get('temp', None) for row in filtered]
 

@@ -1,30 +1,27 @@
-import crawler
-import sc_sender
-import data_store
-import analysis
-import weather
-import config_gui
-import buildings
-import config_store
-import net_egress
-
-import logging
-from logging.handlers import TimedRotatingFileHandler
+"""命令行入口、日志配置和定时调度。"""
 import argparse
 import datetime
-import json
-import os
-import re
+import logging
+from logging.handlers import TimedRotatingFileHandler
 import signal
 import socket
 import sys
 import threading
-import traceback
-from pathlib import Path
 
 import requests
-
 import schedule
+
+import buildings
+import config_gui
+import config_store
+import net_egress
+import sc_sender
+from atomic_file import write_text as _atomic_write_text
+from reporting import egress_options, log_egress_summary, processingData, run_report
+from run_state import (
+    LOG_FILE, RUN_STATE_FILE, acquire_single_instance_lock, already_done_today,
+    record_error, release_single_instance_lock, run_once_per_day,
+)
 
 
 def _ensure_stdio_encoding():
@@ -48,18 +45,6 @@ def _ensure_stdio_encoding():
 _ensure_stdio_encoding()
 
 # ── 日志配置 ──────────────────────────────────────────────
-SCRIPT_DIR = Path(__file__).resolve().parent
-# exe 模式下用 exe 所在目录，否则用脚本所在目录
-# SZU_REPORTER_DIR 仅供自动化测试重定向运行目录，生产环境不设置。
-_env_dir = os.environ.get('SZU_REPORTER_DIR')
-APP_DIR = (Path(_env_dir) if _env_dir else
-           (Path(sys.executable).parent if getattr(sys, 'frozen', False) else SCRIPT_DIR))
-LOG_FILE = APP_DIR / 'electricity.log'
-RUN_STATE_FILE = APP_DIR / 'last_success_date.txt'
-LAST_ERROR_FILE = APP_DIR / 'last_error.txt'
-RESOLVED_ERROR_FILE = APP_DIR / 'last_error.resolved.txt'
-INSTANCE_LOCK_FILE = APP_DIR / '.electricity.lock'
-
 # ── 退出码（供 cron 判定）────────────────────────────────
 EXIT_OK = 0             # 成功或今日已成功（含 dry-run）
 EXIT_TASK_FAILED = 1    # 采集/推送任务失败
@@ -102,52 +87,6 @@ _running = True
 _shutdown_event = threading.Event()
 
 
-_instance_lock_handle = None
-
-
-def acquire_single_instance_lock() -> bool:
-    """Acquire an OS-backed lock so concurrent triggers cannot both send."""
-    global _instance_lock_handle
-    handle = open(INSTANCE_LOCK_FILE, 'a+b')
-    try:
-        handle.seek(0, os.SEEK_END)
-        if handle.tell() == 0:
-            handle.write(b'\0')
-            handle.flush()
-        handle.seek(0)
-
-        if os.name == 'nt':
-            import msvcrt
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        handle.close()
-        return False
-
-    _instance_lock_handle = handle
-    return True
-
-
-def release_single_instance_lock():
-    global _instance_lock_handle
-    handle = _instance_lock_handle
-    if handle is None:
-        return
-    try:
-        handle.seek(0)
-        if os.name == 'nt':
-            import msvcrt
-            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    finally:
-        handle.close()
-        _instance_lock_handle = None
-
-
 def _shutdown_handler(signum, frame):
     global _running
     logger.info('收到终止信号 (%s)，正在退出...', signum)
@@ -170,7 +109,7 @@ def getConfig():
         if getattr(sys, 'frozen', False):
             return config_store.DEFAULT_CONFIG.copy()
         try:
-            config_path.write_text(config_store.CONFIG_TEMPLATE, encoding='utf-8')
+            _atomic_write_text(config_path, config_store.CONFIG_TEMPLATE)
         except OSError as exc:
             raise ConfigError(f'无法创建配置模板 {config_path}: {exc}') from exc
         logger.info('已生成配置模板: %s', config_path)
@@ -184,344 +123,8 @@ def validate_config(config: dict) -> list:
     return config_store.validate_config(config)
 
 
-def egress_options(config: dict) -> dict:
-    """从配置中提取网络出口参数，供各模块使用。"""
-    return {
-        'server_chan_egress': config.get('server_chan_egress', net_egress.DEFAULT_SPEC),
-        'weather_egress': config.get('weather_egress', net_egress.DEFAULT_SPEC),
-        'proxy_url': config.get('proxy_url', net_egress.DEFAULT_PROXY_URL),
-        'proxy_fallback_url': config.get('proxy_fallback_url',
-                                         net_egress.DEFAULT_FALLBACK_PROXY_URL),
-        'push_retries': config.get('push_retries', net_egress.DEFAULT_RETRIES),
-        'push_timeout': config.get('push_timeout', net_egress.DEFAULT_READ_TIMEOUT),
-    }
-
-
-def log_egress_summary(config: dict):
-    opts = egress_options(config)
-    logger.info('网络出口：内网=direct(强制) | Server酱=%s | 天气=%s',
-                net_egress.describe(opts['server_chan_egress'], opts['proxy_url'],
-                                    opts['proxy_fallback_url']),
-                net_egress.describe(opts['weather_egress'], opts['proxy_url'],
-                                    opts['proxy_fallback_url']))
-
-
-def _atomic_write_text(path: Path, text: str):
-    """原子写文件，避免掉电/中断产生半截状态文件。"""
-    path = Path(path)
-    tmp = path.with_name(path.name + '.tmp')
-    with open(tmp, 'w', encoding='utf-8') as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
-
-
-def record_error(message: str, exc: BaseException = None):
-    """Write the latest user-visible failure to last_error.txt."""
-    def _mask_secret(text: str) -> str:
-        return re.sub(r'(SCT[A-Za-z0-9]{6})[A-Za-z0-9]+', r'\1***', text)
-
-    lines = [
-        f'time: {datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
-        f'error: {_mask_secret(message)}',
-    ]
-    if exc:
-        lines.append('')
-        lines.append('traceback:')
-        lines.append(_mask_secret(
-            ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))))
-    _atomic_write_text(LAST_ERROR_FILE, '\n'.join(lines))
-
-
-def clear_error():
-    """成功一次后归档上一次的失败记录（保留证据，同时清空“当前故障”信号）。"""
-    if LAST_ERROR_FILE.exists():
-        try:
-            os.replace(LAST_ERROR_FILE, RESOLVED_ERROR_FILE)
-        except OSError:
-            pass
-
-
-def _read_run_state(state_path: Path) -> dict:
-    if not state_path.exists():
-        return {}
-    try:
-        text = state_path.read_text(encoding='utf-8').strip()
-    except OSError:
-        return {}
-    if not text:
-        return {}
-    if text.startswith('{'):
-        try:
-            return json.loads(text)
-        except ValueError:
-            logger.warning('状态文件损坏，按未执行处理: %s', state_path)
-            return {}
-    return {'date': text}
-
-
-def _write_run_state(state_path: Path, today: str, info: dict = None):
-    state = {
-        'date': today,
-        'sent_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'ok': True,
-    }
-    if info:
-        state.update({k: v for k, v in info.items() if k != 'update_state'})
-    _atomic_write_text(Path(state_path), json.dumps(state, ensure_ascii=False, indent=2) + '\n')
-
-
-def already_done_today(today: str = None, state_path: Path = RUN_STATE_FILE) -> bool:
-    today = today or str(datetime.date.today())
-    state = _read_run_state(Path(state_path))
-    return state.get('date') == today
-
-
-def _task_success(result) -> bool:
-    if isinstance(result, dict):
-        return bool(result.get('ok'))
-    return bool(result)
-
-
-def _should_record(result) -> bool:
-    """dry-run 等“不算成功推送”的结果不占用当天名额，正式推送仍会执行。"""
-    if not _task_success(result):
-        return False
-    if isinstance(result, dict):
-        return bool(result.get('update_state', True))
-    return True
-
-
-def run_once_per_day(task, today: str = None, state_path: Path = RUN_STATE_FILE,
-                     force: bool = False) -> str:
-    """同一天最多执行一次成功推送；失败不占用当天名额。
-
-    返回 ``skipped`` / ``success`` / ``failed``。
-    """
-    today = today or str(datetime.date.today())
-    state_path = Path(state_path)
-
-    if not force and already_done_today(today, state_path):
-        logger.info('今日任务已成功执行过，跳过本次触发')
-        return 'skipped'
-
-    try:
-        result = task()
-    except Exception as exc:  # 兜底：任务异常绝不允许终止进程或吞掉退出码
-        logger.exception('任务执行异常')
-        record_error('任务执行异常', exc)
-        return 'failed'
-
-    if not _task_success(result):
-        return 'failed'
-
-    if _should_record(result):
-        info = result if isinstance(result, dict) else {}
-        _write_run_state(state_path, today, info)
-        clear_error()
-    return 'success'
-
-
-# ── 核心任务 ─────────────────────────────────────────────
 def job(config: dict = None):
-    """执行一次电量查询 + 推送，带异常保护，不会因单次失败退出整个程序。"""
-    try:
-        config = config or getConfig()
-        room_name = config['room_name']
-        room_id = config['room_id']
-        client = config['client']
-        opts = egress_options(config)
-
-        building = buildings.get_building_name(room_id)
-        interval_day = config['interval_day']
-        sc_key = config.get('server_chan_key', '')
-        dry_run = config.get('dry_run', False)
-        low_power_threshold = config.get('low_power_threshold')
-
-        if room_name == '' or room_id == '':
-            message = '未配置 config.json 中的 room_name / room_id'
-            logger.error(message)
-            record_error(message)
-            return False
-
-        # 获得数据（校园内网强制直连）
-        logger.info('开始爬取电量数据...')
-        table_data = crawler.crawlData(client, room_name, room_id, interval_day)
-        if len(table_data) == 0:
-            message = '爬取数据失败，请检查是否能访问电费查询网站 http://192.168.84.3:9090/cgcSims/'
-            logger.error(message)
-            record_error(message)
-            return False
-        logger.info('爬取数据结束，共 %d 条记录', len(table_data))
-
-        # 处理数据
-        data = processingData(table_data)
-        logger.info('数据处理结束')
-
-        # 在控制台格式化输出
-        printData(data)
-
-        # 保存到 CSV（失败只告警，不影响推送）
-        try:
-            data_store.save(data)
-        except Exception:
-            logger.warning('CSV 写入失败，已跳过（不影响电费推送）', exc_info=True)
-
-        # 天气为可选增强项：任何失败都不得阻止推送
-        temp_map = {}
-        try:
-            temp_map = weather.fetch_temperature(
-                past_days=interval_day, forecast_days=1,
-                egress=opts['weather_egress'],
-                proxy_url=opts['proxy_url'],
-                fallback_proxy_url=opts['proxy_fallback_url'],
-                timeout=opts['push_timeout'])
-            data_store.update_temperatures(temp_map)
-        except Exception:
-            logger.warning('气温数据处理异常，已跳过（不影响电费推送）', exc_info=True)
-        for row in data:
-            mm_dd = row['date']
-            if mm_dd in temp_map:
-                row['temp'] = temp_map[mm_dd]
-        logger.info('气温数据更新完成')
-
-        # 用电规律分析（同样不阻断推送）
-        try:
-            analysis_text = analysis.analyze()
-        except Exception:
-            logger.warning('用电规律分析失败，已省略该段（不影响电费推送）', exc_info=True)
-            analysis_text = ''
-        logger.info('分析完成')
-
-        location = f'{building}{room_name}' if building else room_name
-        describe = f'{location}电量查询'
-
-        if dry_run:
-            logger.info('dry_run=true，已跳过微信推送')
-            return {
-                'ok': True,
-                'update_state': False,
-                'title': 'dry_run，未发送微信',
-                'location': location,
-            }
-        elif sc_key:
-            send_msg = sc_sender.handle(
-                data, describe, analysis_text,
-                low_power_threshold=low_power_threshold)
-            try:
-                sent = sc_sender.send(
-                    key_url=sc_key, data=send_msg,
-                    egress=opts['server_chan_egress'],
-                    proxy_url=opts['proxy_url'],
-                    fallback_proxy_url=opts['proxy_fallback_url'],
-                    retries=opts['push_retries'],
-                    timeout=opts['push_timeout'])
-            except requests.RequestException as exc:
-                message = '推送网络失败：所有出口均不可用 (%s)' % net_egress.short_error(exc)
-                logger.error(message)
-                record_error(message, exc)
-                return False
-            if not sent:
-                record_error('Server酱推送失败，请查看 electricity.log')
-                return False
-            logger.info('已发送至微信')
-            return {
-                'ok': True,
-                'title': send_msg.get('text', ''),
-                'location': location,
-            }
-        else:
-            logger.info('未配置 server_chan_key，跳过微信推送')
-            return {
-                'ok': True,
-                'update_state': False,
-                'title': '未配置 server_chan_key，未发送微信',
-                'location': location,
-            }
-
-    except Exception as exc:
-        logger.exception('任务执行异常')
-        record_error('任务执行异常', exc)
-        return False
-
-
-# ── 数据处理（相邻抄表区间折算为日均用电量） ─────────────
-def processingData(table_data: list):
-    """把抄表记录换算成日耗，返回最新日期在前的列表。
-
-    相邻两条抄表记录可能相隔多天（中间日期缺失）。此时 `cost` 记录该
-    区间的日均用电量，而不是把整个区间的耗电全部归到起始日。输入会先
-    按日期排序，重复日期保留最后一条记录。
-    """
-    if not table_data:
-        return []
-
-    rows_by_date = {}
-    for raw in table_data:
-        if len(raw) < 4:
-            raise ValueError(f'电量数据列数不足: {raw!r}')
-        raw_date = str(raw[0]).strip()
-        try:
-            date = datetime.date.fromisoformat(raw_date[:10])
-        except ValueError as exc:
-            raise ValueError(f'电量数据日期格式非法: {raw_date!r}') from exc
-        try:
-            rest = float(raw[1])
-            purchased = float(raw[3])
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f'电量数据数值格式非法: {raw!r}') from exc
-        if date in rows_by_date:
-            logger.warning('电量数据存在重复日期 %s，保留最后一条记录', date)
-        rows_by_date[date] = (rest, purchased)
-
-    ordered = sorted(rows_by_date.items())
-    data = []
-    for (date, (rest, purchased)), (next_date, (next_rest, next_purchased)) in zip(
-            ordered, ordered[1:]):
-        elapsed_days = (next_date - date).days
-        charge = next_purchased - purchased
-        total_cost = rest - next_rest
-        if charge != 0:
-            total_cost += charge
-        data.append({
-            'date': date.isoformat(),
-            'cost': total_cost / elapsed_days,
-            'rest': rest,
-            'charge': charge if charge != 0 else '-',
-        })
-        if elapsed_days > 1:
-            logger.info('%s 至 %s 相隔 %d 天，用电按日均 %.2f 度记录',
-                        date, next_date, elapsed_days, total_cost / elapsed_days)
-
-    last_date, (last_rest, _) = ordered[-1]
-    data.append({
-        'date': last_date.isoformat(),
-        'cost': '-',
-        'rest': last_rest,
-        'charge': '-',
-    })
-
-    # 最新日期在前；日期去掉年份，只保留 MM-DD。
-    data.reverse()
-    for row in data:
-        row['date'] = row['date'][5:]
-    return data
-
-
-# ── 控制台输出（原逻辑不变） ─────────────────────────────
-def printData(data: list):
-    header = f"{'日期':<8}{'用电':<8}{'剩余':<8}{'充电':<8}"
-    logger.info(header)
-    for row in data:
-        parts = []
-        for datum in row:
-            value = row[datum]
-            if isinstance(value, float):
-                parts.append(f'{value:<12.2f}')
-            else:
-                parts.append(f'{str(value):<12}')
-        logger.info(''.join(parts))
+    return run_report(config or getConfig(), record_error)
 
 
 def run_test_push(config: dict) -> int:
@@ -571,7 +174,7 @@ def run_test_push(config: dict) -> int:
     return EXIT_OK
 
 
-__version__ = '1.1.0'
+__version__ = '1.1.1'
 
 
 # ── 主入口 ───────────────────────────────────────────────
@@ -580,13 +183,14 @@ def parse_args(argv=None):
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--force', action='store_true',
                         help='忽略今天已成功执行记录，强制运行一次')
-    parser.add_argument('--dry-run', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--dry-run', action='store_true',
                         help='本次只抓取和保存，不发送微信')
     parser.add_argument('--configure', action='store_true',
                         help='打开配置窗口并保存 config.json')
     parser.add_argument('--once', action='store_true',
                         help='执行一次后退出，供 Windows 任务计划程序调用')
-    parser.add_argument('--test-push', action='store_true',
+    modes.add_argument('--test-push', action='store_true',
                         help='只发送一条标注为测试的消息，不写状态、不影响当日日报')
     parser.add_argument('--quiet', action='store_true',
                         help='不输出到 stdout（cron 使用，日志仍写入 electricity.log）')
@@ -611,9 +215,6 @@ def main(argv=None) -> int:
         logger.error('配置不可用: %s', exc)
         return EXIT_CONFIG
 
-    if args.dry_run:
-        config['dry_run'] = True
-
     # 配置校验
     errors = validate_config(config)
     if args.configure or (getattr(sys, 'frozen', False) and errors):
@@ -634,8 +235,13 @@ def main(argv=None) -> int:
         logger.error('请检查 config.json 后重新运行')
         return EXIT_CONFIG
 
+    if args.dry_run:
+        config['dry_run'] = True
     log_egress_summary(config)
 
+    if args.test_push and config.get('dry_run'):
+        logger.error('演练模式下不能发送测试消息')
+        return EXIT_CONFIG
     if args.test_push:
         return run_test_push(config)
 

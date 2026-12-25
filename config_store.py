@@ -3,6 +3,8 @@ import math
 import sys
 from pathlib import Path
 
+import atomic_file
+
 
 class ConfigError(Exception):
     """配置缺失、不可读或格式非法。"""
@@ -121,9 +123,9 @@ def save_config(config: dict, config_path: Path = None):
     merged = DEFAULT_CONFIG.copy()
     merged.update(config)
     merged.pop('city', None)
-    config_path.write_text(
-        json.dumps(merged, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8')
+    atomic_file.write_text(
+        config_path,
+        json.dumps(merged, ensure_ascii=False, indent=2) + '\n')
 
 
 def validate_config(config: dict) -> list:

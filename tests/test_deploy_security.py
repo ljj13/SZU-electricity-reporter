@@ -27,6 +27,8 @@ class DeploySecurityTests(unittest.TestCase):
         root_wl_match = re.search(r'\$rootWhitelist = @\((.*?)\)', content, re.DOTALL)
         self.assertIsNotNone(root_wl_match)
         self.assertNotIn('config.json', root_wl_match.group(1))
+        for module in ('reporting.py', 'run_state.py', 'atomic_file.py'):
+            self.assertIn(module, root_wl_match.group(1))
 
         deploy_wl_match = re.search(r'\$deployWhitelist = @\((.*?)\)', content, re.DOTALL)
         self.assertIsNotNone(deploy_wl_match)

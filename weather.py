@@ -17,7 +17,7 @@ def fetch_temperature(past_days: int = 14, forecast_days: int = 1,
                       egress=None, proxy_url: str = None,
                       fallback_proxy_url: str = None,
                       timeout: float = 15) -> dict:
-    """获取近期历史和当天气温，返回 {MM-DD: 最高温度}。
+    """获取近期历史和当天气温，返回 {YYYY-MM-DD: 最高温度}。
 
     天气是可选增强项：任何失败都只记一行告警并返回空字典，
     绝不阻断电量数据采集与微信推送。
@@ -53,7 +53,7 @@ def fetch_temperature(past_days: int = 14, forecast_days: int = 1,
     dates = data.get('daily', {}).get('time', [])
     temps = data.get('daily', {}).get('temperature_2m_max', [])
     result = {
-        date_str[5:]: round(temp, 1)
+        date_str: round(temp, 1)
         for date_str, temp in zip(dates, temps)
         if temp is not None
     }

@@ -1,4 +1,4 @@
-import json
+import config_store
 from pathlib import Path
 
 
@@ -102,10 +102,11 @@ def configure(config: dict, default_config: dict, validate_func, config_path: Pa
             messagebox.showerror('配置错误', '\n'.join(validation_errors))
             return
 
-        config_path.write_text(
-            json.dumps(next_config, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
+        try:
+            config_store.save_config(next_config, config_path)
+        except OSError as exc:
+            messagebox.showerror('保存失败', str(exc))
+            return
         result['config'] = next_config
         result['run_after_save'] = run_after_save
         messagebox.showinfo('已保存', f'配置已保存到：\n{config_path}')

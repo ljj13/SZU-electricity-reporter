@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   1) 将仓库文件（不含 .venv / 日志 / config.json）打包到板上 staging 目录
-  2) 在板上执行 deploy/board-install.sh：备份 -> 部署 -> 启动专用出口 -> 装 cron -> 自测
+  2) 在板上执行 deploy/board-install.sh：备份 -> 部署 -> 启动专用出口 -> 自测 -> 装 cron
   说明：不传输、不覆盖 config.json（含 SendKey）；订阅地址由板端安装脚本从 ShellCrash
         运行配置中读取，不经过本仓库。
 
@@ -16,7 +16,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Board,
     [string]$User = 'Fog',
     [string]$KeyPath = "$HOME\.ssh\id_ed25519_eaidk310_codex",
-    [string]$RemoteStage = '/home/Fog/.local/share/szu-stage'
+    [string]$RemoteStage = '.local/share/szu-stage'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +31,9 @@ if ($LASTEXITCODE -ne 0) { throw 'ssh 连接失败' }
 # 根目录文件白名单（严禁上传 config.json / 日志 / 历史数据等凭据与状态文件）
 $rootWhitelist = @(
     'analysis.py',
+    'atomic_file.py',
+    'reporting.py',
+    'run_state.py',
     'buildings.py',
     'charts.py',
     'config_gui.py',
@@ -113,4 +116,4 @@ if ($LASTEXITCODE -ne 0) { throw 'board-install.sh 失败' }
 
 Write-Host '== 3/3 出口状态 =='
 & ssh @sshArgs $target 'bash $HOME/.local/lib/szu-egress/status.sh'
-Write-Host '完成。建议接着执行:  ssh <board> "cd /home/Fog/szu-electricity-reporter && .venv/bin/python main.py --dry-run --once"'
+Write-Host '完成。建议接着执行:  ssh <board> "cd ~/szu-electricity-reporter && .venv/bin/python main.py --dry-run --once"'

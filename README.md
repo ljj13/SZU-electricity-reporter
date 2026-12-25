@@ -104,6 +104,8 @@ pwsh -File deploy/deploy.ps1 -Board <设备IP> -User <用户名>
 
 #### 2. Linux cron 调度
 
+安装脚本使用当前用户的 `$HOME`，在应用目录创建或复用 `.venv`，安装依赖并运行自测。请预先安装 Python 3、venv、pip、GNU timeout 和 cron。自测通过后才更新带有项目标记的任务块。读取已有任务失败时会中止安装。默认运行超时为 600 秒，收到 TERM 后再等待 15 秒，仍未退出则强制结束。
+
 安装脚本会自动配置 crontab：
 
 ```cron
@@ -122,7 +124,7 @@ python main.py --dry-run --once      # 全流程抓取与分析演练（每天�
 python main.py --test-push           # 受控连通性测试（发送一条标注测试的消息，不占日报名额）
 python main.py --once                # 触发一次日常推送（受每日去重约束）
 python main.py --once --force        # 忽略今日记录强制推送一次
-python -m unittest discover -s tests -t .  # 运行全套 115 项自动化测试
+python -m unittest discover -s tests -t .  # 运行全套 132 项自动化测试
 
 bash ~/.local/lib/szu-egress/status.sh  # 检查出口状态与内网/Server酱/天气三目标连通性
 bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
@@ -183,7 +185,10 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 
 | 文件 / 目录 | 说明 |
 |------------|------|
-| `main.py` | 主程序：调度、参数解析、退出码契约、异常隔离与每日去重 |
+| `main.py` | 命令行、日志、调度和退出码 |
+| `reporting.py` | 抄表、计算日耗、分析及日报推送 |
+| `run_state.py` | 单实例锁、每日去重及错误记录 |
+| `atomic_file.py` | 同目录临时文件写入和原子替换 |
 | `net_egress.py` | 网络出口策略：多级出口链抽象、Session 隔离、有界重试、单行错误摘要 |
 | `crawler.py` | 电量爬虫：请求 SIMS 电控系统，强制直连出口，带有限重试 |
 | `sc_sender.py` | 消息格式化与 Server酱 Turbo API 推送，带出口链支持与 SendKey 遮蔽 |
@@ -196,7 +201,7 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 | `buildings.py` | 楼栋 ID 到楼栋名映射表 |
 | `run-once.sh` | Linux 定时任务包装脚本：出口自愈、日志轮转、硬超时与退出码透传 |
 | `deploy/` | 部署与运维工具：专用出口管理、cron 安装、板端与远程安装脚本 |
-| `tests/` | 自动化测试套件：115 项涵盖网络出口、重试、爬虫、去重状态机、异常隔离、退出码、跨日耗电、趋势预测、常驻退出、配置校验与单日推送 |
+| `tests/` | 自动化测试套件：132 项涵盖网络出口、重试、爬虫、去重状态机、异常隔离、退出码、跨日耗电、趋势预测、常驻退出、配置校验与单日推送 |
 | `docs/` | 验证记录与运维归档（包含 2026-10-09 实测与排障记录） |
 | `install_scheduled_task.ps1` | Windows 登录及每日任务计划安装脚本 |
 | `uninstall_scheduled_task.ps1` | Windows 任务计划卸载脚本 |
@@ -205,6 +210,10 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 ---
 
 ## 注意事项
+
+- `--dry-run` 和 `--test-push` 互斥。配置中开启 `dry_run` 时，测试推送也会被拒绝，退出码为 2。
+- CSV 保存完整日期和抄表间隔 `interval_days`。跨日用电按区间平均分配到各自然日，旧版 CSV 按相邻记录推算间隔。只有月日的旧记录仍需推断年份。
+- 更新历史前会保留上一版 `electricity_history.csv.bak`。若当前文件损坏且备份有效，会将损坏内容保存为 `.csv.corrupt` 再恢复备份。没有可用备份时保留原文件并记录错误。
 
 - 必须在深大校内网环境下运行（用于访问 SIMS 内网电费系统）。
 - `client` 值（内网 IP）可能会发生变化，查询失败时重新抓包更新即可。

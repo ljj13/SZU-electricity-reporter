@@ -21,7 +21,7 @@ class WeatherTests(unittest.TestCase):
                                return_value=(resp, 'proxy')) as patched:
             result = weather.fetch_temperature(past_days=2, forecast_days=1,
                                                egress='proxy,direct')
-        self.assertEqual(result, {'10-07': 29.4, '10-08': 31.2})
+        self.assertEqual(result, {'2026-10-07': 29.4, '2026-10-08': 31.2})
         kwargs = patched.call_args.kwargs
         self.assertEqual(kwargs['egress'], 'proxy,direct')
         self.assertEqual(kwargs['retries'], 1)

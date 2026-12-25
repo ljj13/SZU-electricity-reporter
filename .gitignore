@@ -6,6 +6,8 @@ config.json
 config.json.user
 electricity.log*
 electricity_history.csv
+electricity_history.csv.*
+.*.tmp
 last_success_date.txt
 last_error.txt
 last_error.resolved.txt
@@ -23,4 +25,3 @@ build/
 .planning/
 deploy/config.yaml
 deploy/mihomo
-

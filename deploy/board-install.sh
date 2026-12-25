@@ -1,11 +1,11 @@
 #!/bin/bash
 # 在板上执行：从 staging 目录安装/升级 szu-electricity-reporter。
 # 用法： board-install.sh <staging-dir>
-# 特性：不覆盖 config.json；升级前备份现有代码与 crontab；失败自动回滚；安装后严格跑测试与退出码检查。
+# 特性：不覆盖 config.json；升级前备份现有代码；失败自动回滚；安装后严格跑测试与退出码检查。
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/home/Fog/szu-electricity-reporter}"
-EGRESS_DIR="${EGRESS_DIR:-/home/Fog/.local/lib/szu-egress}"
+APP_DIR="${APP_DIR:-$HOME/szu-electricity-reporter}"
+EGRESS_DIR="${EGRESS_DIR:-$HOME/.local/lib/szu-egress}"
 STAGE="${1:-}"
 if [ -z "$STAGE" ] || [ ! -d "$STAGE" ]; then
   echo "用法: board-install.sh <staging-dir>" >&2
@@ -16,19 +16,20 @@ TS="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$APP_DIR/backups/pre-upgrade-$TS"
 mkdir -p "$BACKUP_DIR" "$APP_DIR/deploy" "$APP_DIR/tests" "$APP_DIR/logs"
 
+# 自测和 cron 使用相同的解释器，依赖准备失败时尚未替换原代码。
+PYTHON_BIN="$APP_DIR/.venv/bin/python"
+if [ ! -x "$PYTHON_BIN" ]; then
+  python3 -m venv "$APP_DIR/.venv"
+fi
+"$PYTHON_BIN" -m pip install -r "$STAGE/requirements.txt"
+
 rollback() {
   echo ">>> 正在执行自动回滚..." >&2
   if [ -d "$BACKUP_DIR" ]; then
     for f in "$BACKUP_DIR"/*; do
       [ -f "$f" ] || continue
       fname="$(basename "$f")"
-      if [ "$fname" = "crontab-before-$TS.txt" ]; then
-        if [ -s "$f" ]; then
-          crontab "$f" 2>/dev/null || true
-        fi
-      else
-        cp -pf "$f" "$APP_DIR/$fname" 2>/dev/null || true
-      fi
+      cp -pf "$f" "$APP_DIR/$fname" 2>/dev/null || true
     done
     if [ -d "$BACKUP_DIR/tests" ]; then
       cp -pf "$BACKUP_DIR/tests"/*.py "$APP_DIR/tests/" 2>/dev/null || true
@@ -40,15 +41,15 @@ rollback() {
   fi
 }
 
-echo "== 1/6 备份现有代码与 crontab =="
+echo "== 1/6 备份现有代码 =="
 mkdir -p "$BACKUP_DIR/tests" "$BACKUP_DIR/deploy"
-for name in main.py sc_sender.py weather.py crawler.py data_store.py analysis.py charts.py \
+for name in main.py reporting.py run_state.py atomic_file.py sc_sender.py weather.py crawler.py data_store.py analysis.py charts.py \
             config_store.py config_gui.py buildings.py net_egress.py run-once.sh requirements.txt; do
   [ -e "$APP_DIR/$name" ] && cp -p "$APP_DIR/$name" "$BACKUP_DIR/" 2>/dev/null || true
 done
 [ -d "$APP_DIR/tests" ] && cp -p "$APP_DIR/tests"/*.py "$BACKUP_DIR/tests/" 2>/dev/null || true
 [ -d "$APP_DIR/deploy" ] && cp -p "$APP_DIR/deploy"/*.sh "$BACKUP_DIR/deploy/" 2>/dev/null || true
-crontab -l > "$BACKUP_DIR/crontab-before-$TS.txt" 2>/dev/null || true
+
 echo "   备份目录: $BACKUP_DIR"
 
 echo "== 2/6 安装应用代码（保留 config.json / 数据 / 虚拟环境）=="
@@ -84,28 +85,8 @@ if ! "$EGRESS_DIR/start.sh"; then
   echo "警告：出口启动失败，run-once.sh 仍会自愈重试" >&2
 fi
 
-echo "== 5/6 安装 crontab =="
-if ! APP_DIR="$APP_DIR" EGRESS_DIR="$EGRESS_DIR" bash "$APP_DIR/deploy/install-cron.sh"; then
-  echo "错误：crontab 安装失败" >&2
-  rollback
-  exit 1
-fi
-
-echo "== 6/6 板端自测 =="
+echo "== 5/6 板端自测 =="
 cd "$APP_DIR" || { rollback; exit 1; }
-
-PYTHON_BIN=""
-if [ -x "$APP_DIR/.venv/bin/python" ]; then
-  PYTHON_BIN="$APP_DIR/.venv/bin/python"
-elif command -v python3 >/dev/null 2>&1; then
-  PYTHON_BIN="$(command -v python3)"
-fi
-
-if [ -z "$PYTHON_BIN" ]; then
-  echo "错误：未找到 Python 执行环境（.venv/bin/python 或 python3）" >&2
-  rollback
-  exit 1
-fi
 
 echo "使用 Python 环境: $PYTHON_BIN"
 TEST_LOG="$APP_DIR/logs/test-$TS.log"
@@ -126,5 +107,12 @@ fi
 
 echo "板端自测全部通过 (退出码 0)。"
 tail -n 5 "$TEST_LOG"
+
+echo "== 6/6 安装 crontab =="
+if ! APP_DIR="$APP_DIR" EGRESS_DIR="$EGRESS_DIR" bash "$APP_DIR/deploy/install-cron.sh"; then
+  echo "错误：crontab 安装失败" >&2
+  rollback
+  exit 1
+fi
 
 echo "安装完成。备份目录: $BACKUP_DIR"

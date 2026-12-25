@@ -137,6 +137,8 @@ def handle(data: list, describe: str, analysis_text: str = '',
         row = ''
         for key in COL_ORDER:
             val = line.get(key, '-')
+            if key == 'date':
+                val = val[-5:]
             if isinstance(val, float):
                 row += '| {:.2f} '.format(val)
             else:

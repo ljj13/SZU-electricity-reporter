@@ -51,11 +51,11 @@ fi
 
 cd "$APP_DIR" || { echo "[$(date '+%F %T')] 缺少应用目录 $APP_DIR" >> "$LOG_FILE"; exit 1; }
 
-timeout --signal=TERM "$HARD_TIMEOUT" .venv/bin/python main.py --once --quiet "$@" >> "$LOG_FILE" 2>&1
+timeout --signal=TERM --kill-after=15s "$HARD_TIMEOUT" .venv/bin/python main.py --once --quiet "$@" >> "$LOG_FILE" 2>&1
 rc=$?
 case "$rc" in
   0)   echo "[$(date '+%F %T')] run-once ok" >> "$LOG_FILE" ;;
-  124) echo "[$(date '+%F %T')] run-once 超时被终止" >> "$LOG_FILE" ;;
+  124|137) echo "[$(date '+%F %T')] run-once 超时被终止" >> "$LOG_FILE" ;;
   *)   echo "[$(date '+%F %T')] run-once 失败 rc=$rc（详见 electricity.log / last_error.txt）" >> "$LOG_FILE" ;;
 esac
 exit "$rc"

@@ -1,9 +1,13 @@
 import csv
 import datetime
+import io
 import logging
+import math
 import os
 import sys
 from pathlib import Path
+
+import atomic_file
 
 logger = logging.getLogger('electricity')
 
@@ -12,20 +16,66 @@ _env_dir = os.environ.get('SZU_REPORTER_DIR')
 APP_DIR = (Path(_env_dir) if _env_dir else
            (Path(sys.executable).parent if getattr(sys, 'frozen', False) else SCRIPT_DIR))
 CSV_FILE = APP_DIR / 'electricity_history.csv'
-FIELDS = ['date', 'cost', 'rest', 'charge', 'temp']
+FIELDS = ['date', 'cost', 'rest', 'charge', 'temp', 'interval_days']
+
+
+def _parse_history(raw):
+    reader = csv.DictReader(io.StringIO(raw.decode('utf-8-sig')), strict=True)
+    if not {'date', 'rest', 'cost'}.issubset(reader.fieldnames or []):
+        raise ValueError('历史文件表头损坏')
+    rows = []
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError('历史文件列数不匹配')
+        row['date'] = normalize_date(row['date'])
+        datetime.date.fromisoformat(row['date'])
+        for key in ('rest', 'cost', 'charge', 'temp'):
+            value = row.get(key, '')
+            if value not in ('', '-') and not math.isfinite(float(value)):
+                raise ValueError('历史文件包含无效数值')
+        if row.get('interval_days') and not 1 <= int(row['interval_days']) <= (
+                datetime.date.max - datetime.date.fromisoformat(row['date'])).days:
+            raise ValueError('无效抄表间隔')
+        rows.append(row)
+    if not rows:
+        raise ValueError('历史文件没有数据行')
+    return rows
+
+
+def _read_history():
+    if not CSV_FILE.exists():
+        return []
+    raw = CSV_FILE.read_bytes()
+    try:
+        return _parse_history(raw)
+    except (ValueError, csv.Error):
+        backup = CSV_FILE.with_suffix('.csv.bak')
+        if not backup.exists():
+            raise
+        previous = backup.read_bytes()
+        rows = _parse_history(previous)
+        atomic_file.write_bytes(CSV_FILE.with_suffix('.csv.corrupt'), raw)
+        atomic_file.write_bytes(CSV_FILE, previous)
+        logger.warning('历史文件损坏，已保留损坏副本并恢复上次备份')
+        return rows
+
+
+def _write_history(rows):
+    stream = io.StringIO(newline='')
+    writer = csv.DictWriter(stream, fieldnames=FIELDS, extrasaction='ignore')
+    writer.writeheader()
+    writer.writerows(rows)
+    data = stream.getvalue()
+    _parse_history(data.encode('utf-8'))
+    if CSV_FILE.exists():
+        atomic_file.write_bytes(CSV_FILE.with_suffix('.csv.bak'), CSV_FILE.read_bytes())
+    atomic_file.write_text(CSV_FILE, data)
 
 
 def save(data: list):
     """将电量数据写入 CSV；已有日期用新数据补全，缺失日期追加。"""
-    existing_rows = []
-    rows_by_date = {}
-    if CSV_FILE.exists():
-        with open(CSV_FILE, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                row['date'] = normalize_date(row.get('date', ''))
-                existing_rows.append(row)
-                rows_by_date[row['date']] = row
+    existing_rows = _read_history()
+    rows_by_date = {row['date']: row for row in existing_rows}
 
     added = 0
     updated = 0
@@ -48,12 +98,7 @@ def save(data: list):
         logger.info('CSV 中已包含最新数据，跳过写入')
         return
 
-    with open(CSV_FILE, 'w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
-        writer.writeheader()
-        for row in existing_rows:
-            writer.writerow({k: row.get(k, '') for k in FIELDS})
-
+    _write_history(existing_rows)
     logger.info('CSV 已新增 %d 条、更新 %d 条: %s', added, updated, CSV_FILE.name)
 
 
@@ -63,6 +108,8 @@ def _clean_row(row: dict) -> dict:
         v = row.get(k, '')
         if k == 'date':
             clean[k] = normalize_date(v)
+        elif k in ('interval_days', 'cost'):
+            clean[k] = str(v)
         elif isinstance(v, float):
             clean[k] = str(round(v, 2))
         else:
@@ -103,31 +150,21 @@ def _merge_row(existing: dict, incoming: dict) -> bool:
 
 
 def update_temperatures(temperatures: dict) -> int:
-    """批量补全气温数据，只读取和写入 CSV 一次。"""
+    """按完整日期批量补全缺失气温。"""
     if not CSV_FILE.exists() or not temperatures:
         return 0
 
-    rows = []
+    temperatures = {normalize_date(k): v for k, v in temperatures.items()}
+    rows = _read_history()
     updated = 0
-    with open(CSV_FILE, 'r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            row['date'] = normalize_date(row.get('date', ''))
-            date_key = row['date'][5:] if len(row['date']) >= 10 else row['date']
-            temp = temperatures.get(row['date'], temperatures.get(date_key))
-            if temp is not None and row.get('temp') in ('', '-', None):
-                row['temp'] = round(float(temp), 1)
-                updated += 1
-            rows.append(row)
-
-    if updated == 0:
+    for row in rows:
+        temp = temperatures.get(row['date'])
+        if temp is not None and row.get('temp') in ('', '-', None):
+            row['temp'] = round(float(temp), 1)
+            updated += 1
+    if not updated:
         return 0
-
-    with open(CSV_FILE, 'w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
-        writer.writeheader()
-        writer.writerows(rows)
-
+    _write_history(rows)
     logger.info('批量补全 %d 条气温数据', updated)
     return updated
 
@@ -139,24 +176,10 @@ def update_temp(date: str, temp: float):
 
 def load() -> list:
     """读取全部历史数据，返回字典列表（最新日期在前）。"""
-    if not CSV_FILE.exists():
-        return []
-
-    rows = []
-    with open(CSV_FILE, 'r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            row['date'] = normalize_date(row.get('date', ''))
-            for key in ['cost', 'rest', 'charge', 'temp']:
-                val = row.get(key, '')
-                if val == '-' or val == '':
-                    row[key] = '-'
-                else:
-                    try:
-                        row[key] = float(val)
-                    except ValueError:
-                        pass
-            rows.append(row)
-
+    rows = _read_history()
+    for row in rows:
+        for key in ('cost', 'rest', 'charge', 'temp'):
+            val = row.get(key, '')
+            row[key] = '-' if val in ('', '-') else float(val)
     rows.sort(key=lambda r: r['date'], reverse=True)
     return rows

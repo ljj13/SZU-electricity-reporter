@@ -7,24 +7,32 @@ import data_store
 logger = logging.getLogger('electricity')
 
 
-def _parse_date(mm_dd: str) -> datetime.date:
-    """将 YYYY-MM-DD 或 MM-DD 格式转为完整日期。"""
-    if len(mm_dd) >= 10 and mm_dd[4] == '-' and mm_dd[7] == '-':
-        return datetime.date.fromisoformat(mm_dd[:10])
-
-    month, day = map(int, mm_dd.split('-'))
-    today = datetime.date.today()
-    year = today.year
-    if month > today.month:
-        year -= 1
-    return datetime.date(year, month, day)
+def _daily_rows(rows):
+    """按区间起点分摊至下一次抄表前一天，旧 CSV 用相邻日期推算跨度。"""
+    daily = []
+    next_date = None
+    for row in rows:  # 最新抄表在前，含尚未产生用量的末次读数
+        try:
+            start = datetime.date.fromisoformat(row['date'])
+        except (TypeError, ValueError):
+            continue
+        gap = (next_date - start).days if next_date else None
+        next_date = start
+        if not isinstance(row.get('cost'), (int, float)):
+            continue
+        days = int(row.get('interval_days') or gap or 1)
+        if gap is not None:
+            days = min(days, gap)
+        for offset in reversed(range(days)):
+            day = start + datetime.timedelta(days=offset)
+            daily.append(dict(row, date=day.isoformat(),
+                              temp=row.get('temp') if offset == 0 else None))
+    return daily
 
 
 def analyze() -> str:
     """分析历史用电数据，返回格式化文本。"""
-    rows = data_store.load()
-
-    valid = [r for r in rows if isinstance(r['cost'], (int, float)) and r['cost'] != '-']
+    valid = _daily_rows(data_store.load())
     if len(valid) < 3:
         return '（历史数据不足，暂无法分析）'
 
@@ -35,7 +43,7 @@ def analyze() -> str:
     weekend_costs = []
     for row in valid:
         try:
-            dt = _parse_date(row['date'])
+            dt = datetime.date.fromisoformat(row['date'])
             if dt.weekday() < 5:
                 weekday_costs.append(row['cost'])
             else:
@@ -55,7 +63,9 @@ def analyze() -> str:
             lines.append(f'- 周末与工作日用电接近（工作日 {avg_wd:.1f}，周末 {avg_we:.1f}）')
 
     # ── 最近 7 天均值 ──
-    recent = valid[:7]
+    end = datetime.date.fromisoformat(valid[0]['date'])
+    cutoff = (end - datetime.timedelta(days=6)).isoformat()
+    recent = [row for row in valid[:7] if row['date'] >= cutoff]
     avg_7 = sum(r['cost'] for r in recent) / len(recent)
     lines.append(f'- 最近 {len(recent)} 天平均用电 **{avg_7:.1f}** 度/天')
 
@@ -69,7 +79,7 @@ def analyze() -> str:
     monthly = {}
     for row in valid:
         try:
-            dt = _parse_date(row['date'])
+            dt = datetime.date.fromisoformat(row['date'])
             key = dt.strftime('%Y-%m')
             monthly[key] = monthly.get(key, 0) + row['cost']
         except (ValueError, AttributeError):
@@ -87,15 +97,18 @@ def analyze() -> str:
     if len(temp_rows) >= 3:
         temps = np.array([r['temp'] for r in temp_rows], dtype=float)
         costs = np.array([r['cost'] for r in temp_rows], dtype=float)
-        corr = np.corrcoef(temps, costs)[0, 1]
-
-        lines.append('')
-        if corr > 0.3:
-            lines.append(f'- 气温与用电正相关（r={corr:.2f}），气温越高用电越多')
-        elif corr < -0.3:
-            lines.append(f'- 气温与用电负相关（r={corr:.2f}），气温越高用电越少')
+        if np.ptp(temps) == 0 or np.ptp(costs) == 0:
+            lines.append('- 气温或用电量无变化，暂无法计算相关性')
         else:
-            lines.append(f'- 气温与用电相关性较弱（r={corr:.2f}）')
+            corr = np.corrcoef(temps, costs)[0, 1]
+
+            lines.append('')
+            if corr > 0.3:
+                lines.append(f'- 气温与用电正相关（r={corr:.2f}），气温越高用电越多')
+            elif corr < -0.3:
+                lines.append(f'- 气温与用电负相关（r={corr:.2f}），气温越高用电越少')
+            else:
+                lines.append(f'- 气温与用电相关性较弱（r={corr:.2f}）')
 
         # 高温 vs 凉爽日对比
         hot = [r for r in temp_rows if r['temp'] >= 30]
