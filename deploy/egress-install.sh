@@ -31,21 +31,13 @@ if [ ! -x "$DIR/mihomo" ] || [ "$FORCE" = "--force-core" ]; then
 fi
 
 if [ ! -f "$DIR/config.yaml" ] || [ "$FORCE" = "--force-config" ]; then
-  SUB="$(python3 - "$SC_CONFIG" <<'PY'
-import re
-import sys
-
-try:
-    text = open(sys.argv[1], encoding='utf-8', errors='replace').read()
-except OSError:
-    sys.exit(0)
-
-match = re.search(r'url:\s*"(https://[^"]*subscribe[^"]*)"', text)
-if not match:
-    match = re.search(r'url:\s*"(https://[^"]+)"', text)
-print(match.group(1) if match else '')
-PY
-)"
+  SUB=$(awk -F'"' '
+    /url:[[:space:]]*"https:\/\// {
+      if (!first) first=$2
+      if ($2 ~ /subscribe/) { first=$2; exit }
+    }
+    END {print first}
+  ' "$SC_CONFIG") || exit 1
   if [ -z "$SUB" ]; then
     echo "错误：无法从 $SC_CONFIG 读取订阅地址（可用 SC_CONFIG=... 指定）" >&2
     exit 1

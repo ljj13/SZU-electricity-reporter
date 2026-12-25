@@ -1,5 +1,5 @@
 param(
-    [string]$PythonwPath = "G:\Environments\Python12\pythonw.exe",
+    [string]$ExePath,
     [ValidateRange(0, 23)]
     [int]$DailyHour = 9
 )
@@ -7,24 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $taskName = 'SZU Electricity Reporter'
 $projectDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$mainScript = Join-Path $projectDir 'main.py'
-
-if (-not (Test-Path -LiteralPath $PythonwPath)) {
-    $pythonw = Get-Command pythonw.exe -ErrorAction SilentlyContinue
-    if (-not $pythonw) {
-        throw 'pythonw.exe was not found. Pass its path with -PythonwPath.'
-    }
-    $PythonwPath = $pythonw.Source
-}
-if (-not (Test-Path -LiteralPath $mainScript)) {
-    throw "main.py was not found: $mainScript"
-}
-
-$arguments = '"{0}" --once' -f $mainScript
-$action = New-ScheduledTaskAction `
-    -Execute $PythonwPath `
-    -Argument $arguments `
-    -WorkingDirectory $projectDir
+if (-not $ExePath) { $ExePath = Join-Path $projectDir 'szu-reporter.exe' }
+$ExePath = (Resolve-Path -LiteralPath $ExePath).Path
+$action = New-ScheduledTaskAction -Execute $ExePath -Argument '--once' -WorkingDirectory (Split-Path -Parent $ExePath)
 
 $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $triggers = @(

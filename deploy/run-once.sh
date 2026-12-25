@@ -51,7 +51,7 @@ fi
 
 cd "$APP_DIR" || { echo "[$(date '+%F %T')] 缺少应用目录 $APP_DIR" >> "$LOG_FILE"; exit 1; }
 
-timeout --signal=TERM --kill-after=15s "$HARD_TIMEOUT" .venv/bin/python main.py --once --quiet "$@" >> "$LOG_FILE" 2>&1
+timeout --signal=TERM --kill-after=15s "$HARD_TIMEOUT" ./szu-reporter --once --quiet "$@" >> "$LOG_FILE" 2>&1
 rc=$?
 case "$rc" in
   0)   echo "[$(date '+%F %T')] run-once ok" >> "$LOG_FILE" ;;

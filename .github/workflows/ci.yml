@@ -1,68 +1,91 @@
-name: CI
-
+name: Go build and test
 on:
   push:
-    branches:
-      - '**'
+    branches: [main-go]
+    tags: ['v2.*']
   pull_request:
-    branches:
-      - '**'
+  workflow_dispatch:
 
+permissions:
+  contents: read
 jobs:
   test:
-    name: Test (${{ matrix.os }} - Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13']
-
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Run unit and regression test suite
-        run: |
-          python -m unittest discover -s tests -t . -v
-
-      - name: Verify CLI basic functionality
-        run: |
-          python main.py --help
-
-      - name: Validate shell scripts syntax (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          for script in deploy/*.sh; do
-            echo "Checking syntax: $script"
-            bash -n "$script"
-          done
-
-      - name: Validate PowerShell scripts syntax (Windows)
-        if: runner.os == 'Windows'
+          go-version: '1.27.x'
+      - run: go vet ./...
+      - run: go test -count=1 -cover ./...
+      - if: runner.os == 'Linux'
+        run: go test -race ./...
+      - if: runner.os == 'Windows'
+        name: Check scripts and native configuration window
         shell: pwsh
         run: |
-          $scripts = @(
-            'deploy/deploy.ps1',
-            'deploy/windows/install_scheduled_task.ps1',
-            'deploy/windows/uninstall_scheduled_task.ps1'
-          )
-          foreach ($s in $scripts) {
-            Write-Host "Checking PowerShell syntax: $s"
-            $tokens = $null; $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $s), [ref]$tokens, [ref]$errors) | Out-Null
-            if ($errors.Count -gt 0) {
-              $errors | ForEach-Object { Write-Error $_ }
-              exit 1
-            }
+          Get-ChildItem deploy -Recurse -Filter *.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count) { throw $errors[0] }
           }
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o test-ui.exe ./cmd/szu-reporter
+          if ($LASTEXITCODE) { throw 'build failed' }
+          $env:SZU_REPORTER_DIR = $env:RUNNER_TEMP
+          $proc = Start-Process .\test-ui.exe -ArgumentList '--configure' -PassThru
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 250
+              $proc.Refresh()
+              if ($proc.HasExited -or $proc.MainWindowHandle -ne 0) { break }
+            }
+            if ($proc.MainWindowTitle -notlike 'SZU*2.0.0') { throw "No settings window: $($proc.MainWindowTitle)" }
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) { throw 'Close failed' }
+          } finally { if (!$proc.HasExited) { $proc.Kill() } }
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+      - run: |
+          for script in deploy/*.sh; do bash -n "$script"; done
+          bash deploy/build.sh
+          bash deploy/test-install.sh
+          cd dist
+          sha256sum -c SHA256SUMS
+          test "$(stat -c %s szu-reporter-windows-amd64.exe)" -lt 8388608
+      - uses: actions/upload-artifact@v4
+        with:
+          name: szu-reporter
+          path: dist/
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v2.')
+    needs: [test, build]
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: szu-reporter
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" --verify-tag --draft --title "SZU Electricity Reporter $TAG" --generate-notes SHA256SUMS szu-reporter-*
+          gh release download "$TAG" -D ../check
+          cd ../check
+          sha256sum -c ../dist/SHA256SUMS
