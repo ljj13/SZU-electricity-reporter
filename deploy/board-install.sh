@@ -31,6 +31,12 @@ rollback() {
       fname="$(basename "$f")"
       cp -pf "$f" "$APP_DIR/$fname" 2>/dev/null || true
     done
+    if [ -d "$BACKUP_DIR/szu_reporter" ]; then
+      cp -pf "$BACKUP_DIR/szu_reporter"/*.py "$APP_DIR/szu_reporter/"
+    fi
+    if [ -f "$BACKUP_DIR/docs/config.example.json" ]; then
+      cp -pf "$BACKUP_DIR/docs/config.example.json" "$APP_DIR/docs/"
+    fi
     if [ -d "$BACKUP_DIR/tests" ]; then
       cp -pf "$BACKUP_DIR/tests"/*.py "$APP_DIR/tests/" 2>/dev/null || true
     fi
@@ -43,8 +49,15 @@ rollback() {
 
 echo "== 1/6 备份现有代码 =="
 mkdir -p "$BACKUP_DIR/tests" "$BACKUP_DIR/deploy"
-for name in main.py reporting.py run_state.py atomic_file.py sc_sender.py weather.py crawler.py data_store.py analysis.py charts.py \
-            config_store.py config_gui.py buildings.py net_egress.py run-once.sh requirements.txt; do
+if [ -f "$APP_DIR/szu_reporter/__init__.py" ]; then
+  mkdir -p "$BACKUP_DIR/szu_reporter"
+  cp -p "$APP_DIR/szu_reporter"/*.py "$BACKUP_DIR/szu_reporter/"
+fi
+if [ -f "$APP_DIR/docs/config.example.json" ]; then
+  mkdir -p "$BACKUP_DIR/docs"
+  cp -p "$APP_DIR/docs/config.example.json" "$BACKUP_DIR/docs/"
+fi
+for name in main.py requirements.txt; do
   [ -e "$APP_DIR/$name" ] && cp -p "$APP_DIR/$name" "$BACKUP_DIR/" 2>/dev/null || true
 done
 [ -d "$APP_DIR/tests" ] && cp -p "$APP_DIR/tests"/*.py "$BACKUP_DIR/tests/" 2>/dev/null || true
@@ -53,13 +66,13 @@ done
 echo "   备份目录: $BACKUP_DIR"
 
 echo "== 2/6 安装应用代码（保留 config.json / 数据 / 虚拟环境）=="
-for file in "$STAGE"/*.py "$STAGE"/requirements.txt "$STAGE"/run-once.sh; do
-  [ -e "$file" ] || continue
-  cp -f "$file" "$APP_DIR/"
-done
-cp -f "$STAGE"/tests/*.py "$APP_DIR/tests/" 2>/dev/null || true
-cp -f "$STAGE"/deploy/*.sh "$APP_DIR/deploy/" 2>/dev/null || true
-chmod +x "$APP_DIR/run-once.sh" "$APP_DIR"/deploy/*.sh 2>/dev/null || true
+mkdir -p "$APP_DIR/szu_reporter" "$APP_DIR/docs"
+cp -f "$STAGE/main.py" "$STAGE/requirements.txt" "$APP_DIR/"
+cp -f "$STAGE"/szu_reporter/*.py "$APP_DIR/szu_reporter/"
+cp -f "$STAGE/docs/config.example.json" "$APP_DIR/docs/"
+cp -f "$STAGE"/tests/*.py "$APP_DIR/tests/"
+cp -f "$STAGE"/deploy/*.sh "$APP_DIR/deploy/"
+chmod +x "$APP_DIR"/deploy/*.sh
 
 # 确保既有配置权限安全
 if [ -f "$APP_DIR/config.json" ]; then

@@ -7,11 +7,11 @@ import os
 import sys
 from pathlib import Path
 
-import atomic_file
+from szu_reporter import atomic_file
 
 logger = logging.getLogger('electricity')
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
 _env_dir = os.environ.get('SZU_REPORTER_DIR')
 APP_DIR = (Path(_env_dir) if _env_dir else
            (Path(sys.executable).parent if getattr(sys, 'frozen', False) else SCRIPT_DIR))

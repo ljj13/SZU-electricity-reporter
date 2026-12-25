@@ -3,7 +3,7 @@ import math
 import sys
 from pathlib import Path
 
-import atomic_file
+from szu_reporter import atomic_file
 
 
 class ConfigError(Exception):
@@ -63,7 +63,7 @@ CONFIG_TEMPLATE = '''{
 def get_config_path() -> Path:
     if getattr(sys, 'frozen', False):
         return Path(sys.executable).parent / 'config.json'
-    return Path(__file__).resolve().parent / 'config.json'
+    return Path(__file__).resolve().parents[1] / 'config.json'
 
 
 def strip_json_comments(text: str) -> str:

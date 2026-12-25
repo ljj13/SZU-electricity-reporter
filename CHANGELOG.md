@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 将业务模块集中到 `szu_reporter/`，保留 `python main.py` 入口及原有运行数据路径。
+- Windows 辅助脚本移至 `deploy/windows/`，Linux 定时入口移至 `deploy/run-once.sh`，示例配置移至 `docs/config.example.json`。
+
 ## [v1.1.1] - 2026-12-25
 
 ### 修复 (Fixed)

@@ -5,13 +5,13 @@ import math
 
 import requests
 
-import analysis
-import buildings
-import crawler
-import data_store
-import net_egress
-import sc_sender
-import weather
+from szu_reporter import analysis
+from szu_reporter import buildings
+from szu_reporter import crawler
+from szu_reporter import data_store
+from szu_reporter import net_egress
+from szu_reporter import sc_sender
+from szu_reporter import weather
 
 logger = logging.getLogger('electricity')
 

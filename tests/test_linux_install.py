@@ -61,7 +61,11 @@ cat > "$HOME/table"
         stage = self.home / 'stage'
         for name in ('install', 'start', 'stop', 'status'):
             self.stub(stage / 'deploy' / f'egress-{name}.sh', 'exit 0')
-        for name in ('run-once.sh', 'deploy/install-cron.sh'):
+        sources = ['deploy/run-once.sh', 'deploy/install-cron.sh', 'main.py',
+                   'docs/config.example.json', 'tests/__init__.py']
+        sources.extend(path.relative_to(ROOT) for path in (ROOT / 'szu_reporter').glob('*.py'))
+        for name in sources:
+            (stage / name).parent.mkdir(parents=True, exist_ok=True)
             (stage / name).write_bytes((ROOT / name).read_bytes())
         (stage / 'requirements.txt').touch()
         self.stub(self.home / 'python3', """
@@ -70,9 +74,12 @@ cp "$HOME/fake-python" "$3/bin/python"
 """)
         self.stub(self.home / 'fake-python', 'echo "$0 $*" >> "$HOME/calls"')
         self.stub(self.home / 'timeout', 'echo "$*" > "$HOME/timeout"; shift 3; exec "$@"')
-        for script, args in [('deploy/board-install.sh', [stage]), (self.app / 'run-once.sh', [])]:
+        for script, args in [('deploy/board-install.sh', [stage]), (self.app / 'deploy/run-once.sh', [])]:
             result = self.execute(script, *args)
             self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.app / 'deploy/run-once.sh'), self.table.read_text())
+        for name in sources:
+            self.assertEqual((self.app / name).read_bytes(), (ROOT / name).read_bytes())
         calls = (self.home / 'calls').read_text()
         self.assertIn('.venv/bin/python -m pip install', calls)
         self.assertIn('.venv/bin/python -m unittest', calls)

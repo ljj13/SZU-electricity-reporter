@@ -25,28 +25,28 @@ $sshArgs = @('-i', $KeyPath, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking
 $target = "$User@$Board"
 
 Write-Host "== 1/3 上传文件到 $target : $RemoteStage =="
-& ssh @sshArgs $target "rm -rf '$RemoteStage' && mkdir -p '$RemoteStage/deploy' '$RemoteStage/tests'"
+& ssh @sshArgs $target "rm -rf '$RemoteStage' && mkdir -p '$RemoteStage/deploy' '$RemoteStage/tests' '$RemoteStage/szu_reporter' '$RemoteStage/docs'"
 if ($LASTEXITCODE -ne 0) { throw 'ssh 连接失败' }
 
 # 根目录文件白名单（严禁上传 config.json / 日志 / 历史数据等凭据与状态文件）
 $rootWhitelist = @(
-    'analysis.py',
-    'atomic_file.py',
-    'reporting.py',
-    'run_state.py',
-    'buildings.py',
-    'charts.py',
-    'config_gui.py',
-    'config_store.py',
-    'config.example.json',
-    'crawler.py',
-    'data_store.py',
+    'szu_reporter/analysis.py',
+    'szu_reporter/atomic_file.py',
+    'szu_reporter/reporting.py',
+    'szu_reporter/run_state.py',
+    'szu_reporter/buildings.py',
+    'szu_reporter/charts.py',
+    'szu_reporter/config_gui.py',
+    'szu_reporter/config_store.py',
+    'docs/config.example.json',
+    'szu_reporter/__init__.py',
+    'szu_reporter/crawler.py',
+    'szu_reporter/data_store.py',
     'main.py',
-    'net_egress.py',
+    'szu_reporter/net_egress.py',
     'requirements.txt',
-    'run-once.sh',
-    'sc_sender.py',
-    'weather.py',
+    'szu_reporter/sc_sender.py',
+    'szu_reporter/weather.py',
     'README.md',
     'CHANGELOG.md',
     'LICENSE',
@@ -55,6 +55,7 @@ $rootWhitelist = @(
 
 # deploy 目录文件白名单（严禁上传 config.yaml / 日志 / PID 等运行时产物）
 $deployWhitelist = @(
+    'run-once.sh',
     'board-install.sh',
     'egress-install.sh',
     'egress-start.sh',

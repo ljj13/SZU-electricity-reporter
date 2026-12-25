@@ -6,7 +6,7 @@ from unittest import mock
 
 import requests
 
-import net_egress
+from szu_reporter import net_egress
 
 
 def make_response(status=200, payload=None):

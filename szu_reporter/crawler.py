@@ -3,7 +3,7 @@ import datetime
 import logging
 import re
 
-import net_egress
+from szu_reporter import net_egress
 from html.parser import HTMLParser
 
 logger = logging.getLogger('electricity')

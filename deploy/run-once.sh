@@ -5,7 +5,7 @@
 #   3) 硬超时兜底，退出码透传给 cron
 set -u
 
-APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 EGRESS_DIR="${SZU_EGRESS_DIR:-$HOME/.local/lib/szu-egress}"
 LOG_DIR="$APP_DIR/logs"
 LOG_FILE="$LOG_DIR/cron.log"

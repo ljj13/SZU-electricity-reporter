@@ -1,4 +1,4 @@
-import config_store
+from szu_reporter import config_store
 from pathlib import Path
 
 

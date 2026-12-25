@@ -5,7 +5,7 @@ from unittest import mock
 
 import requests
 
-import weather
+from szu_reporter import weather
 
 
 class WeatherTests(unittest.TestCase):

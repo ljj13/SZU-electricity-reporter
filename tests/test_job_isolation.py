@@ -6,7 +6,7 @@ from unittest import mock
 import requests
 
 import main
-import reporting
+from szu_reporter import reporting
 
 
 def make_config(**overrides):

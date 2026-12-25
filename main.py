@@ -11,14 +11,14 @@ import threading
 import requests
 import schedule
 
-import buildings
-import config_gui
-import config_store
-import net_egress
-import sc_sender
-from atomic_file import write_text as _atomic_write_text
-from reporting import egress_options, log_egress_summary, processingData, run_report
-from run_state import (
+from szu_reporter import buildings
+from szu_reporter import config_gui
+from szu_reporter import config_store
+from szu_reporter import net_egress
+from szu_reporter import sc_sender
+from szu_reporter.atomic_file import write_text as _atomic_write_text
+from szu_reporter.reporting import egress_options, log_egress_summary, processingData, run_report
+from szu_reporter.run_state import (
     LOG_FILE, RUN_STATE_FILE, acquire_single_instance_lock, already_done_today,
     record_error, release_single_instance_lock, run_once_per_day,
 )

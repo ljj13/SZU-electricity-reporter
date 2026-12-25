@@ -2,7 +2,7 @@ import logging
 
 import requests
 
-import net_egress
+from szu_reporter import net_egress
 
 logger = logging.getLogger('electricity')
 

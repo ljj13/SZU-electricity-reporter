@@ -2,7 +2,7 @@ import datetime
 import logging
 
 import numpy as np
-import data_store
+from szu_reporter import data_store
 
 logger = logging.getLogger('electricity')
 

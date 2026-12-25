@@ -3,8 +3,8 @@ import re
 
 import requests
 
-import charts
-import net_egress
+from szu_reporter import charts
+from szu_reporter import net_egress
 
 logger = logging.getLogger('electricity')
 

@@ -5,7 +5,7 @@ from unittest import mock
 
 import requests
 
-import sc_sender
+from szu_reporter import sc_sender
 
 
 class SendEgressTests(unittest.TestCase):

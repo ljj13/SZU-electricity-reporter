@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 import tempfile
 
-import config_gui
-import config_store
+from szu_reporter import config_gui
+from szu_reporter import config_store
 
 
 class ConfigGuiMergeTests(unittest.TestCase):

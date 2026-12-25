@@ -8,11 +8,11 @@ import re
 import sys
 import traceback
 
-from atomic_file import write_text as _atomic_write_text
+from szu_reporter.atomic_file import write_text as _atomic_write_text
 
 logger = logging.getLogger('electricity')
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
 # exe 模式下用 exe 所在目录，否则用脚本所在目录
 # SZU_REPORTER_DIR 仅供自动化测试重定向运行目录，生产环境不设置。
 _env_dir = os.environ.get('SZU_REPORTER_DIR')

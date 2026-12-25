@@ -35,8 +35,8 @@ awk -v start="$begin" -v stop="$end" -v app="$APP_DIR" -v proxy="$EGRESS_DIR" '
 {
   echo "$begin"
   echo "@reboot sleep 60 && '$EGRESS_DIR/start.sh' >/dev/null 2>&1"
-  echo "@reboot sleep 90 && '$APP_DIR/run-once.sh'"
-  echo "*/15 9-12 * * * '$APP_DIR/run-once.sh'"
+  echo "@reboot sleep 90 && '$APP_DIR/deploy/run-once.sh'"
+  echo "*/15 9-12 * * * '$APP_DIR/deploy/run-once.sh'"
   echo "$end"
   cat "$work/new"
 } > "$work/table"

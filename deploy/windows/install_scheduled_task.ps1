@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $taskName = 'SZU Electricity Reporter'
-$projectDir = $PSScriptRoot
+$projectDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $mainScript = Join-Path $projectDir 'main.py'
 
 if (-not (Test-Path -LiteralPath $PythonwPath)) {

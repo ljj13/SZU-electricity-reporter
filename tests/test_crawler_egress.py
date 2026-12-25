@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-import crawler
+from szu_reporter import crawler
 
 HTML = """
 <table>

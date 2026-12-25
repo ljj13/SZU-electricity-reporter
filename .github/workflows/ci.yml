@@ -43,7 +43,7 @@ jobs:
       - name: Validate shell scripts syntax (Linux)
         if: runner.os == 'Linux'
         run: |
-          for script in run-once.sh deploy/*.sh; do
+          for script in deploy/*.sh; do
             echo "Checking syntax: $script"
             bash -n "$script"
           done
@@ -54,8 +54,8 @@ jobs:
         run: |
           $scripts = @(
             'deploy/deploy.ps1',
-            'install_scheduled_task.ps1',
-            'uninstall_scheduled_task.ps1'
+            'deploy/windows/install_scheduled_task.ps1',
+            'deploy/windows/uninstall_scheduled_task.ps1'
           )
           foreach ($s in $scripts) {
             Write-Host "Checking PowerShell syntax: $s"

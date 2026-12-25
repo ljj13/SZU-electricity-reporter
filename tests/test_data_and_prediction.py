@@ -3,7 +3,7 @@
 import datetime
 import unittest
 
-import charts
+from szu_reporter import charts
 import main
 
 

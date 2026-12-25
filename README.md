@@ -52,19 +52,19 @@ python main.py --configure
 源码版推荐使用 Windows 任务计划，执行结束自动退出，不长驻后台：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install_scheduled_task.ps1
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\install_scheduled_task.ps1
 ```
 
 修改执行时间（例如每日 10:00）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install_scheduled_task.ps1 -DailyHour 10
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\install_scheduled_task.ps1 -DailyHour 10
 ```
 
 卸载任务计划：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall_scheduled_task.ps1
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\uninstall_scheduled_task.ps1
 ```
 
 #### 4. 打包 exe（可选）
@@ -111,11 +111,11 @@ pwsh -File deploy/deploy.ps1 -Board <设备IP> -User <用户名>
 ```cron
 # 09:00 起每 15 分钟重试至 12:45，成功一次后自动跳过；开机自动补跑与出口自愈
 @reboot sleep 60 && $HOME/.local/lib/szu-egress/start.sh >/dev/null 2>&1
-@reboot sleep 90 && $HOME/szu-electricity-reporter/run-once.sh
-*/15 9-12 * * * $HOME/szu-electricity-reporter/run-once.sh
+@reboot sleep 90 && $HOME/szu-electricity-reporter/deploy/run-once.sh
+*/15 9-12 * * * $HOME/szu-electricity-reporter/deploy/run-once.sh
 ```
 
-- `run-once.sh` 具备出口未监听自动拉起自愈、日志自动轮转（≤512KB）、600 秒硬超时兜底和退出码透传。
+- `deploy/run-once.sh` 具备出口未监听自动拉起自愈、日志自动轮转（≤512KB）、600 秒硬超时兜底和退出码透传。
 
 #### 3. 常用运维与验证命令
 
@@ -124,7 +124,7 @@ python main.py --dry-run --once      # 全流程抓取与分析演练（每天�
 python main.py --test-push           # 受控连通性测试（发送一条标注测试的消息，不占日报名额）
 python main.py --once                # 触发一次日常推送（受每日去重约束）
 python main.py --once --force        # 忽略今日记录强制推送一次
-python -m unittest discover -s tests -t .  # 运行全套 132 项自动化测试
+python -m unittest discover -s tests -t .  # 运行全套 133 项自动化测试
 
 bash ~/.local/lib/szu-egress/status.sh  # 检查出口状态与内网/Server酱/天气三目标连通性
 bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
@@ -134,7 +134,7 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 
 ## 配置说明（`config.json`）
 
-`config.json` 支持 `//` 注释，真实的 `config.json` 已被 `.gitignore` 忽略。仓库提供 `config.example.json` 作为参考。
+`config.json` 支持 `//` 注释，真实的 `config.json` 已被 `.gitignore` 忽略。仓库提供 [docs/config.example.json](docs/config.example.json) 作为参考。
 
 天气位置固定为南山区深圳大学，无需配置城市。旧版无效的 `city` 字段已移除；旧配置中若仍有该字段，读取和保存时会自动清理。
 
@@ -181,31 +181,19 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 
 ---
 
-## 文件说明
+## 项目结构
 
-| 文件 / 目录 | 说明 |
-|------------|------|
-| `main.py` | 命令行、日志、调度和退出码 |
-| `reporting.py` | 抄表、计算日耗、分析及日报推送 |
-| `run_state.py` | 单实例锁、每日去重及错误记录 |
-| `atomic_file.py` | 同目录临时文件写入和原子替换 |
-| `net_egress.py` | 网络出口策略：多级出口链抽象、Session 隔离、有界重试、单行错误摘要 |
-| `crawler.py` | 电量爬虫：请求 SIMS 电控系统，强制直连出口，带有限重试 |
-| `sc_sender.py` | 消息格式化与 Server酱 Turbo API 推送，带出口链支持与 SendKey 遮蔽 |
-| `weather.py` | 气温采集：Open-Meteo 历史与当天气温，失败软降级，不阻断主流程 |
-| `data_store.py` | 数据持久化：CSV 读写、自动去重与气温补全，支持 `SZU_REPORTER_DIR` 测试隔离 |
-| `charts.py` | 图表与预测：QuickChart 折线图、最近 3 个有效日耗的中位数预测与波动范围计算；空数据时跳过图表 |
-| `analysis.py` | 用电规律分析：工作日 vs 周末、周均、月度汇总、气温相关性系数 |
-| `config_store.py` | 配置管理：读取、写入、模板生成、字段类型与出口参数校验；损坏配置转为可读错误 |
-| `config_gui.py` | Windows 配置 GUI 对话框（Tkinter） |
-| `buildings.py` | 楼栋 ID 到楼栋名映射表 |
-| `run-once.sh` | Linux 定时任务包装脚本：出口自愈、日志轮转、硬超时与退出码透传 |
-| `deploy/` | 部署与运维工具：专用出口管理、cron 安装、板端与远程安装脚本 |
-| `tests/` | 自动化测试套件：132 项涵盖网络出口、重试、爬虫、去重状态机、异常隔离、退出码、跨日耗电、趋势预测、常驻退出、配置校验与单日推送 |
-| `docs/` | 验证记录与运维归档（包含 2026-10-09 实测与排障记录） |
-| `install_scheduled_task.ps1` | Windows 登录及每日任务计划安装脚本 |
-| `uninstall_scheduled_task.ps1` | Windows 任务计划卸载脚本 |
-| `start_silent.vbs` | Windows 无窗口静默执行启动脚本 |
+| 路径 | 用途 |
+| --- | --- |
+| [main.py](main.py) | 命令行入口和定时调度 |
+| [szu_reporter/](szu_reporter/) | 电量采集、天气、分析、图表、推送、配置和运行状态 |
+| [deploy/](deploy/) | Linux 安装、cron、代理管理和 PowerShell 远程部署 |
+| [deploy/windows/](deploy/windows/) | Windows 任务计划安装、卸载和静默启动 |
+| [docs/](docs/) | 示例配置和验证记录 |
+| [tests/](tests/) | 单元测试和部署回归测试 |
+| [.github/workflows/](.github/workflows/) | 跨平台测试和 Windows EXE 打包 |
+
+源码升级时请完整更新项目，保留根目录下的 `config.json`、历史 CSV 和运行状态。Linux 用户若手动配置了 cron，请将原来的 `run-once.sh` 路径改为 `deploy/run-once.sh`。使用安装脚本升级会自动更新项目任务。
 
 ---
 

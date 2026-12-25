@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import config_store
+from szu_reporter import config_store
 import main
 
 
@@ -28,6 +28,13 @@ class ConfigReadTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='szu-config-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
+    def test_source_paths_stay_at_project_root(self):
+        from szu_reporter import data_store, run_state
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(config_store.get_config_path(), root / 'config.json')
+        self.assertEqual(data_store.SCRIPT_DIR, root)
+        self.assertEqual(run_state.SCRIPT_DIR, root)
+
     def test_missing_file_returns_defaults_copy(self):
         first = config_store.read_config(self.tmp / 'missing.json')
         second = config_store.read_config(self.tmp / 'missing.json')
@@ -40,7 +47,7 @@ class ConfigReadTests(unittest.TestCase):
         self.assertNotIn('city', config_store.DEFAULT_CONFIG)
         self.assertNotIn('city', json.loads(
             config_store.strip_json_comments(config_store.CONFIG_TEMPLATE)))
-        example = Path(__file__).resolve().parents[1] / 'config.example.json'
+        example = Path(__file__).resolve().parents[1] / 'docs' / 'config.example.json'
         self.assertNotIn('city', json.loads(example.read_text(encoding='utf-8')))
 
         legacy = self.tmp / 'legacy.json'

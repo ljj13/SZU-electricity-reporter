@@ -7,11 +7,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-import analysis
-import config_store
-import data_store
+from szu_reporter import analysis
+from szu_reporter import config_store
+from szu_reporter import data_store
 import main
-import reporting
+from szu_reporter import reporting
 
 
 class HistoryTests(unittest.TestCase):
@@ -96,7 +96,7 @@ class HistoryTests(unittest.TestCase):
                 raise OSError('disk full')
             replace(source, target)
 
-        with mock.patch('atomic_file.os.replace', side_effect=fail_final):
+        with mock.patch('szu_reporter.atomic_file.os.replace', side_effect=fail_final):
             with self.assertRaises(OSError):
                 data_store.save([{'date': '2025-01-02', 'rest': 98}])
             with self.assertRaises(OSError):
@@ -122,7 +122,7 @@ class HistoryTests(unittest.TestCase):
     def test_failed_config_save_preserves_previous_config(self):
         config = self.csv.with_name('config.json')
         config_store.save_config({'room_name': '101'}, config)
-        with mock.patch('atomic_file.os.fsync', side_effect=OSError('disk full')):
+        with mock.patch('szu_reporter.atomic_file.os.fsync', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
                 config_store.save_config({'room_name': '102'}, config)
         self.assertEqual(config_store.read_config(config)['room_name'], '101')
