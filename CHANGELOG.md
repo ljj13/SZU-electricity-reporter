@@ -2,6 +2,11 @@
 
 所有重要的项目更新都将记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，并遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 文档 (Documentation)
+- 修正 README 中 Linux 验证命令的自动化测试数量（68 → 81），与当前测试套件及 CI 保持一致。
+
 ## [v1.1.0] - 2026-10-11
 
 ### 新增 (Added)

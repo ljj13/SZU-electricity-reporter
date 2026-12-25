@@ -118,7 +118,7 @@ python main.py --dry-run --once      # 全流程抓取与分析演练（不发�
 python main.py --test-push           # 受控连通性测试（发送一条标注测试的消息，不占日报名额）
 python main.py --once                # 触发一次日常推送（受每日去重约束）
 python main.py --once --force        # 忽略今日记录强制推送一次
-python -m unittest discover -s tests -t .  # 运行全套 68 项自动化测试
+python -m unittest discover -s tests -t .  # 运行全套 81 项自动化测试
 
 bash ~/.local/lib/szu-egress/status.sh  # 检查出口状态与内网/Server酱/天气三目标连通性
 bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
