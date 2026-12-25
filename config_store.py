@@ -1,6 +1,18 @@
 import json
+import math
 import sys
 from pathlib import Path
+
+
+class ConfigError(Exception):
+    """配置缺失、不可读或格式非法。"""
+
+
+def _is_finite_number(value) -> bool:
+    """JSON 数字校验：排除布尔值和 NaN/Inf，极大整数不转换成 float。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return isinstance(value, int) or math.isfinite(value)
 
 
 DEFAULT_CONFIG = {
@@ -11,7 +23,6 @@ DEFAULT_CONFIG = {
     "remind_daily": False,
     "server_chan_key": "",
     "remind_time": 9,
-    "city": "",
     "dry_run": False,
     "low_power_threshold": 20,
     # ── 网络出口（本机代理，不影响系统/全局代理）──
@@ -32,7 +43,6 @@ CONFIG_TEMPLATE = '''{
   "remind_daily": false,          // 是否每日提醒
   "server_chan_key": "",          // Server酱SendKey
   "remind_time": 9,               // 每日提醒时间（0-23时）
-  "city": "",                    // 城市，用于获取气温，可精确到区
   "dry_run": false,               // true 时只抓取和保存，不发送微信
   "low_power_threshold": 20,      // 低电量提醒阈值
 
@@ -81,8 +91,28 @@ def read_config(config_path: Path = None) -> dict:
     config_path = config_path or get_config_path()
     if not config_path.exists():
         return DEFAULT_CONFIG.copy()
+
+    try:
+        raw_text = config_path.read_text(encoding='utf-8')
+    except UnicodeError as exc:
+        raise ConfigError(f'配置文件不是有效的 UTF-8 编码: {config_path}') from exc
+    except OSError as exc:
+        raise ConfigError(f'无法读取配置文件 {config_path}: {exc}') from exc
+
+    try:
+        parsed = json.loads(strip_json_comments(raw_text))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(
+            f'配置文件 JSON 语法错误（第 {exc.lineno} 行第 {exc.colno} 列）: {exc.msg}'
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise ConfigError('配置文件顶层必须是 JSON 对象 {...}')
+
     config = DEFAULT_CONFIG.copy()
-    config.update(json.loads(strip_json_comments(config_path.read_text(encoding='utf-8'))))
+    config.update(parsed)
+    # city 已废弃：旧配置里残留的字段不再保留，避免被原样写回。
+    config.pop('city', None)
     return config
 
 
@@ -90,6 +120,7 @@ def save_config(config: dict, config_path: Path = None):
     config_path = config_path or get_config_path()
     merged = DEFAULT_CONFIG.copy()
     merged.update(config)
+    merged.pop('city', None)
     config_path.write_text(
         json.dumps(merged, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8')
@@ -98,27 +129,36 @@ def save_config(config: dict, config_path: Path = None):
 def validate_config(config: dict) -> list:
     errors = []
 
-    if not config.get('room_name'):
-        errors.append('room_name 不能为空，请填写宿舍房间号')
-    if not config.get('room_id'):
-        errors.append('room_id 不能为空，请填写楼栋 ID')
-    if not config.get('client'):
-        errors.append('client 不能为空，请填写内网 IP')
+    for key, label in (('room_name', '宿舍房间号'),
+                       ('room_id', '楼栋 ID'),
+                       ('client', '内网 IP')):
+        value = config.get(key)
+        if not isinstance(value, str):
+            errors.append(f'{key} 必须是字符串，请填写{label}')
+        elif not value.strip():
+            errors.append(f'{key} 不能为空，请填写{label}')
 
     interval = config.get('interval_day')
-    if not isinstance(interval, int) or interval < 1:
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 1:
         errors.append(f'interval_day 必须是正整数，当前值: {interval}')
 
     remind_time = config.get('remind_time')
-    if not isinstance(remind_time, int) or not (0 <= remind_time <= 23):
+    if (isinstance(remind_time, bool) or not isinstance(remind_time, int)
+            or not (0 <= remind_time <= 23)):
         errors.append(f'remind_time 必须是 0-23 的整数，当前值: {remind_time}')
 
     threshold = config.get('low_power_threshold')
-    if not isinstance(threshold, (int, float)) or threshold <= 0:
+    if not _is_finite_number(threshold) or threshold <= 0:
         errors.append(f'low_power_threshold 必须是正数，当前值: {threshold}')
 
+    for key in ('remind_daily', 'dry_run'):
+        if not isinstance(config.get(key, False), bool):
+            errors.append(f'{key} 必须是布尔值 true 或 false，当前值: {config.get(key)!r}')
+
     sc_key = config.get('server_chan_key', '')
-    if sc_key and not sc_key.startswith('SCT') and not sc_key.startswith('http'):
+    if not isinstance(sc_key, str):
+        errors.append(f'server_chan_key 必须是字符串，当前类型: {type(sc_key).__name__}')
+    elif sc_key and not sc_key.startswith('SCT') and not sc_key.startswith('http'):
         errors.append('server_chan_key 格式异常，应以 SCT 开头或 http 开头')
 
     # ── 网络出口配置（错误只提示，不阻断已有配置的运行）──
@@ -126,6 +166,9 @@ def validate_config(config: dict) -> list:
     for key, label in (('server_chan_egress', 'Server酱出口'),
                        ('weather_egress', '天气出口')):
         value = config.get(key, '')
+        if not isinstance(value, str):
+            errors.append(f'{key} 必须是字符串（可选 proxy/fallback/direct）')
+            continue
         tokens = [t.strip().lower() for t in str(value).split(',') if t.strip()]
         if not tokens:
             errors.append(f'{key} 不能为空（可选 proxy/fallback/direct）')
@@ -134,16 +177,21 @@ def validate_config(config: dict) -> list:
                           f'（可选 {"、".join(sorted(valid_tokens))}）')
 
     for key in ('proxy_url', 'proxy_fallback_url'):
-        value = str(config.get(key, '') or '')
-        if value and not (value.startswith('http://') or value.startswith('https://')):
+        value = config.get(key, '')
+        if value is None:
+            value = ''
+        if not isinstance(value, str):
+            errors.append(f'{key} 必须是字符串，当前值: {value!r}')
+        elif value and not (value.startswith('http://') or value.startswith('https://')):
             errors.append(f'{key} 必须是 http:// 或 https:// 开头的本机代理地址，当前值: {value}')
 
     retries = config.get('push_retries')
-    if not isinstance(retries, int) or not (1 <= retries <= 5):
+    if (isinstance(retries, bool) or not isinstance(retries, int)
+            or not (1 <= retries <= 5)):
         errors.append(f'push_retries 必须是 1-5 的整数，当前值: {retries}')
 
     timeout = config.get('push_timeout')
-    if not isinstance(timeout, (int, float)) or not (1 <= timeout <= 120):
+    if not _is_finite_number(timeout) or not (1 <= timeout <= 120):
         errors.append(f'push_timeout 必须是 1-120 的秒数，当前值: {timeout}')
 
     return errors

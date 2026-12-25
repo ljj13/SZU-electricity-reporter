@@ -45,6 +45,16 @@ class ExitCodeTests(unittest.TestCase):
         })
         self.assertEqual(code, main.EXIT_TASK_FAILED)
 
+    def test_dry_run_forces_rehearsal_even_if_today_was_successful(self):
+        run_once = mock.Mock(return_value='success')
+        code = self._run(['--once', '--dry-run', '--quiet'], {
+            'getConfig': mock.Mock(return_value=make_config()),
+            'validate_config': mock.Mock(return_value=[]),
+            'run_once_per_day': run_once,
+        })
+        self.assertEqual(code, main.EXIT_OK)
+        self.assertIs(run_once.call_args.kwargs['force'], True)
+
     def test_missing_config_returns_two(self):
         code = self._run(['--once', '--quiet'], {
             'getConfig': mock.Mock(side_effect=main.ConfigError('缺失')),

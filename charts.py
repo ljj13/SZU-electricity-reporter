@@ -33,7 +33,11 @@ def _parse_date(value: str) -> datetime.date:
 
 
 def predict_usage(data: list, reserve: float = 0, max_samples: int = 7):
-    """用最近的真实日耗中位数预测充值时间（充值不改变用电规律）。"""
+    """用最近的真实日耗预测充值时间（充值不改变用电规律）。
+
+    预测只取最近 3 个有效日耗的中位数：单日异常值最多占一票，不会
+    拉偏结果；连续多日上涨则会成为新的多数水平，不会被当成异常剔除。
+    """
     records = []
     for row in data:
         if not isinstance(row.get('rest'), (int, float)):
@@ -62,24 +66,15 @@ def predict_usage(data: list, reserve: float = 0, max_samples: int = 7):
         if daily_usage > 0:
             daily_rates.append(daily_usage)
 
-    daily_rates = daily_rates[-max(2, max_samples):]
-    if len(daily_rates) < 2:
+    history = daily_rates[-max(2, max_samples):]
+    if len(history) < 2:
         return None
 
-    median_usage = statistics.median(daily_rates)
-    deviations = [abs(value - median_usage) for value in daily_rates]
+    # 只用最近 3 个样本估计当前水平：对孤立尖峰稳健，对持续变化敏感。
+    forecast_rates = history[-min(3, len(history)):]
+    median_usage = statistics.median(forecast_rates)
+    deviations = [abs(value - median_usage) for value in forecast_rates]
     mad = statistics.median(deviations)
-    if mad > 0:
-        robust_limit = max(3 * 1.4826 * mad, median_usage * 0.35)
-        filtered = [
-            value for value in daily_rates
-            if abs(value - median_usage) <= robust_limit
-        ]
-        if len(filtered) >= 2:
-            daily_rates = filtered
-            median_usage = statistics.median(daily_rates)
-            deviations = [abs(value - median_usage) for value in daily_rates]
-            mad = statistics.median(deviations)
 
     if median_usage <= 0:
         return None
@@ -101,7 +96,7 @@ def predict_usage(data: list, reserve: float = 0, max_samples: int = 7):
         daily_usage=round(median_usage, 2),
         lower_days=lower_days,
         upper_days=upper_days,
-        sample_days=len(daily_rates),
+        sample_days=len(forecast_rates),
     )
 
 
@@ -146,8 +141,10 @@ def _build_chart_url(labels: list, dataset_label: str, values: list,
     return QUICKCHART_BASE + encoded
 
 
-def _calc_range(values: list, padding_ratio: float = 0.1) -> tuple:
-    """根据数据自动计算 Y 轴范围，带上下 padding。"""
+def _calc_range(values: list, padding_ratio: float = 0.1):
+    """根据数据自动计算 Y 轴范围，带上下 padding；无数据时返回 None。"""
+    if not values:
+        return None
     vmin, vmax = min(values), max(values)
     span = vmax - vmin
     padding = span * padding_ratio if span > 0 else 10
@@ -156,21 +153,25 @@ def _calc_range(values: list, padding_ratio: float = 0.1) -> tuple:
     return round(y_min, 1), round(y_max, 1)
 
 
-def build_rest_chart_url(data: list) -> str:
-    """生成剩余电量折线图，Y 轴自适应。"""
+def build_rest_chart_url(data: list):
+    """生成剩余电量折线图，Y 轴自适应；无数据时返回 None。"""
     ordered = list(reversed(data))
     labels = [row['date'] for row in ordered]
     values = [row['rest'] for row in ordered]
+    if not values:
+        return None
     y_min, y_max = _calc_range(values, padding_ratio=0.2)
     return _build_chart_url(labels, '剩余电量(度)', values, '#4FC3F7', '剩余电量趋势', y_min, y_max)
 
 
-def build_cost_chart_url(data: list) -> str:
-    """生成用电量+气温双轴折线图。"""
+def build_cost_chart_url(data: list):
+    """生成用电量+气温双轴折线图；没有可用用电数据时返回 None。"""
     ordered = list(reversed(data))
 
     # 过滤有用电数据的行
     filtered = [row for row in ordered if isinstance(row['cost'], (int, float))]
+    if not filtered:
+        return None
     labels = [row['date'] for row in filtered]
     cost_values = [row['cost'] for row in filtered]
     temp_values = [row.get('temp', None) for row in filtered]

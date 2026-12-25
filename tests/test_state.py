@@ -70,6 +70,23 @@ class RunOncePerDayTests(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_text(encoding='utf-8'))['title'],
                          '正式推送')
 
+    def test_forced_dry_run_bypasses_skip_without_overwriting_success_state(self):
+        main.run_once_per_day(
+            lambda: {'ok': True, 'title': '正式推送'}, today='2026-10-09',
+            state_path=self.state)
+        before = self.state.read_bytes()
+        calls = []
+
+        def dry_run_task():
+            calls.append(1)
+            return {'ok': True, 'update_state': False, 'title': 'dry_run'}
+
+        status = main.run_once_per_day(
+            dry_run_task, today='2026-10-09', state_path=self.state, force=True)
+        self.assertEqual(status, 'success')
+        self.assertEqual(calls, [1])
+        self.assertEqual(self.state.read_bytes(), before)
+
     def test_missing_key_result_does_not_consume_day(self):
         def missing_key_task():
             return {'ok': True, 'update_state': False, 'title': '未配置 server_chan_key，未发送微信'}

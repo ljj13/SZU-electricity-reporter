@@ -17,7 +17,6 @@ def make_config(**overrides):
         'remind_daily': True,
         'server_chan_key': 'SCT123456abcdef',
         'remind_time': 9,
-        'city': '',
         'dry_run': False,
         'low_power_threshold': 20,
         'proxy_url': 'http://127.0.0.1:7899',

@@ -147,8 +147,10 @@ def handle(data: list, describe: str, analysis_text: str = '',
     # ── 拼接 desp ──
     desp = f'{describe}\n\n'
     desp += f'{predict_text}\n\n'
-    desp += f'**剩余电量趋势**\n\n![剩余电量]({rest_chart_url})\n\n'
-    desp += f'**每日用电量与气温**\n\n![用电量与气温]({cost_chart_url})\n\n'
+    if rest_chart_url:
+        desp += f'**剩余电量趋势**\n\n![剩余电量]({rest_chart_url})\n\n'
+    if cost_chart_url:
+        desp += f'**每日用电量与气温**\n\n![用电量与气温]({cost_chart_url})\n\n'
     if analysis_text:
         desp += f'{analysis_text}\n\n'
     desp += '| 日期 | 温度 | 用电 | 剩余 | 充电 |\n'

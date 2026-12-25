@@ -18,13 +18,13 @@ import re
 import signal
 import socket
 import sys
+import threading
 import traceback
 from pathlib import Path
 
 import requests
 
 import schedule
-import time
 
 
 def _ensure_stdio_encoding():
@@ -94,12 +94,12 @@ def _disable_console_logging():
         _console_handler = None
 
 
-class ConfigError(Exception):
-    """配置缺失或不可读。"""
+ConfigError = config_store.ConfigError
 
 
 # ── 全局标志 ─────────────────────────────────────────────
 _running = True
+_shutdown_event = threading.Event()
 
 
 _instance_lock_handle = None
@@ -152,6 +152,7 @@ def _shutdown_handler(signum, frame):
     global _running
     logger.info('收到终止信号 (%s)，正在退出...', signum)
     _running = False
+    _shutdown_event.set()
 
 
 signal.signal(signal.SIGINT, _shutdown_handler)
@@ -168,7 +169,10 @@ def getConfig():
     if not config_path.exists():
         if getattr(sys, 'frozen', False):
             return config_store.DEFAULT_CONFIG.copy()
-        config_path.write_text(config_store.CONFIG_TEMPLATE, encoding='utf-8')
+        try:
+            config_path.write_text(config_store.CONFIG_TEMPLATE, encoding='utf-8')
+        except OSError as exc:
+            raise ConfigError(f'无法创建配置模板 {config_path}: {exc}') from exc
         logger.info('已生成配置模板: %s', config_path)
         logger.error('请填写 config.json 后重新运行')
         raise ConfigError(f'缺少配置文件: {config_path}')
@@ -442,38 +446,66 @@ def job(config: dict = None):
         return False
 
 
-# ── 数据处理（原逻辑不变） ───────────────────────────────
+# ── 数据处理（相邻抄表区间折算为日均用电量） ─────────────
 def processingData(table_data: list):
+    """把抄表记录换算成日耗，返回最新日期在前的列表。
+
+    相邻两条抄表记录可能相隔多天（中间日期缺失）。此时 `cost` 记录该
+    区间的日均用电量，而不是把整个区间的耗电全部归到起始日。输入会先
+    按日期排序，重复日期保留最后一条记录。
+    """
+    if not table_data:
+        return []
+
+    rows_by_date = {}
+    for raw in table_data:
+        if len(raw) < 4:
+            raise ValueError(f'电量数据列数不足: {raw!r}')
+        raw_date = str(raw[0]).strip()
+        try:
+            date = datetime.date.fromisoformat(raw_date[:10])
+        except ValueError as exc:
+            raise ValueError(f'电量数据日期格式非法: {raw_date!r}') from exc
+        try:
+            rest = float(raw[1])
+            purchased = float(raw[3])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f'电量数据数值格式非法: {raw!r}') from exc
+        if date in rows_by_date:
+            logger.warning('电量数据存在重复日期 %s，保留最后一条记录', date)
+        rows_by_date[date] = (rest, purchased)
+
+    ordered = sorted(rows_by_date.items())
     data = []
-    day_num = len(table_data)
-
-    for i in range(day_num - 1):
-        charge = table_data[i + 1][3] - table_data[i][3]
-        data.append({
-            'date': table_data[i][0],
-            'cost': table_data[i][1] - table_data[i + 1][1],
-            'rest': table_data[i][1],
-            'charge': charge
-        })
+    for (date, (rest, purchased)), (next_date, (next_rest, next_purchased)) in zip(
+            ordered, ordered[1:]):
+        elapsed_days = (next_date - date).days
+        charge = next_purchased - purchased
+        total_cost = rest - next_rest
         if charge != 0:
-            data[-1]['cost'] += charge
-        else:
-            data[-1]['charge'] = '-'
+            total_cost += charge
+        data.append({
+            'date': date.isoformat(),
+            'cost': total_cost / elapsed_days,
+            'rest': rest,
+            'charge': charge if charge != 0 else '-',
+        })
+        if elapsed_days > 1:
+            logger.info('%s 至 %s 相隔 %d 天，用电按日均 %.2f 度记录',
+                        date, next_date, elapsed_days, total_cost / elapsed_days)
 
+    last_date, (last_rest, _) = ordered[-1]
     data.append({
-        'date': table_data[day_num - 1][0],
+        'date': last_date.isoformat(),
         'cost': '-',
-        'rest': table_data[day_num - 1][1],
-        'charge': '-'
+        'rest': last_rest,
+        'charge': '-',
     })
 
-    # 最新日期在前
+    # 最新日期在前；日期去掉年份，只保留 MM-DD。
     data.reverse()
-
-    # 日期去掉年份，只保留 MM-DD
     for row in data:
         row['date'] = row['date'][5:]
-
     return data
 
 
@@ -562,6 +594,9 @@ def parse_args(argv=None):
 
 
 def main(argv=None) -> int:
+    global _running
+    _running = True
+    _shutdown_event.clear()
     args = parse_args(argv)
     if args.quiet:
         _disable_console_logging()
@@ -607,7 +642,9 @@ def main(argv=None) -> int:
     remind_daily = config.get('remind_daily', False)
     remind_time = config.get('remind_time', 9)
     # 所有触发器共用同一成功状态，每天最多成功推送一次。
-    status = run_once_per_day(lambda: job(config), force=args.force)
+    # dry-run 是演练：即使今天已成功也要抓取，但 job 不会写成功状态。
+    force_run = args.force or bool(config.get('dry_run'))
+    status = run_once_per_day(lambda: job(config), force=force_run)
     logger.info('本次运行结果: %s', status)
 
     if args.once:
@@ -628,7 +665,8 @@ def main(argv=None) -> int:
         if next_run is None:
             break
         if next_run > 0:
-            time.sleep(next_run)
+            if _shutdown_event.wait(next_run):
+                break
         schedule.run_pending()
 
     logger.info('程序已退出')

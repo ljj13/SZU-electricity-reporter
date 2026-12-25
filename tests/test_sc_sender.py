@@ -116,6 +116,23 @@ class MessageFormatTests(unittest.TestCase):
         self.assertIn('低于', msg['text'])
         self.assertIn('电量偏低，请尽快充值。', msg['desp'])
 
+    def test_single_day_report_skips_empty_cost_chart(self):
+        data = [{'date': '12-25', 'temp': '-', 'cost': '-', 'rest': 8.29, 'charge': '-'}]
+        msg = sc_sender.handle(data, '测试宿舍101电量查询', low_power_threshold=5)
+
+        self.assertEqual(msg['text'], '暂无法预测充值时间')
+        self.assertIn('**剩余电量趋势**\n\n![剩余电量](https://quickchart.io/chart?c=', msg['desp'])
+        self.assertNotIn('每日用电量与气温', msg['desp'])
+        self.assertNotIn('![用电量与气温]', msg['desp'])
+        self.assertIn('| 12-25 | - | - | 8.29 | - |', msg['desp'])
+
+    def test_empty_data_still_formats_a_message(self):
+        msg = sc_sender.handle([], 'X')
+        self.assertEqual(msg['text'], '暂无法预测充值时间')
+        self.assertNotIn('![剩余电量]', msg['desp'])
+        self.assertNotIn('![用电量与气温]', msg['desp'])
+        self.assertIn('| 日期 | 温度 | 用电 | 剩余 | 充电 |', msg['desp'])
+
 
 if __name__ == '__main__':
     unittest.main()

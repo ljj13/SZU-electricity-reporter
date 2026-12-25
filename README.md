@@ -8,12 +8,16 @@
 - 每日自动查询宿舍用电数据
 - 剩余电量 / 用电量折线图（QuickChart 云端渲染，Y 轴自适应）
 - 用电量图表叠加气温双轴对比
-- 稳健日耗中位数与异常值过滤，预测充值时间和合理范围
-- Open-Meteo Forecast API 获取最近 14 天及当天气温，自动关联每天用电
+- 基于最近 3 个有效日耗中位数的充值预测：抵抗单日尖峰，同时跟随持续上涨或下降的用电趋势
+- Open-Meteo Forecast API 获取最近 14 天及当天气温，自动关联每天用电；位置固定为深圳大学南山校区，无需配置城市
+- 相邻抄表记录间隔多天时自动按日均折算用电量，支持乱序、跨年和重复日期
 - 用电规律分析（周末 vs 工作日、周均、月度趋势、气温相关性）
 - 历史数据持久化（CSV 文件，自动去重与补全）
 - Server酱 Turbo 微信推送
 - 每天最多成功推送一次，开机触发与定时触发共享同一状态，失败不占名额
+- `--dry-run` 每次都执行完整演练（即使当天已成功推送），不发送微信、不覆盖当天成功状态
+- 配置读取与字段类型校验覆盖损坏文件、非 UTF-8、非法 JSON、错误类型等异常，并返回明确错误信息
+- 单日电量数据也能正常推送日报，自动省略不可用的用电量图表
 - **Windows 支持**：双击 exe、Tkinter 配置窗口、任务计划程序安装与卸载脚本
 - **Linux 支持**：网络出口多级回退策略（直连/专用代理/备用代理）、专用回环代理（127.0.0.1:7899）、cron 09:00~12:45 每 15 分钟重试、自愈机制与全套单元测试
 
@@ -114,11 +118,11 @@ pwsh -File deploy/deploy.ps1 -Board <设备IP> -User <用户名>
 #### 3. 常用运维与验证命令
 
 ```bash
-python main.py --dry-run --once      # 全流程抓取与分析演练（不发微信、不占名额）
+python main.py --dry-run --once      # 全流程抓取与分析演练（每天都执行；不发微信、不占名额）
 python main.py --test-push           # 受控连通性测试（发送一条标注测试的消息，不占日报名额）
 python main.py --once                # 触发一次日常推送（受每日去重约束）
 python main.py --once --force        # 忽略今日记录强制推送一次
-python -m unittest discover -s tests -t .  # 运行全套 81 项自动化测试
+python -m unittest discover -s tests -t .  # 运行全套 115 项自动化测试
 
 bash ~/.local/lib/szu-egress/status.sh  # 检查出口状态与内网/Server酱/天气三目标连通性
 bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
@@ -129,6 +133,8 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 ## 配置说明（`config.json`）
 
 `config.json` 支持 `//` 注释，真实的 `config.json` 已被 `.gitignore` 忽略。仓库提供 `config.example.json` 作为参考。
+
+天气位置固定为深圳大学南山校区，无需配置城市。旧版无效的 `city` 字段已移除；旧配置中若仍有该字段，读取和保存时会自动清理。
 
 **基础参数：**
 
@@ -165,7 +171,7 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 |------|------|
 | `--version` | 显示当前版本号并退出 |
 | `--once` | 执行一次后立即退出，供 Windows 任务计划程序或 Linux cron 调用 |
-| `--dry-run` | 本次只抓取数据、计算趋势并更新 CSV，不发送微信推送，不占用当日成功名额 |
+| `--dry-run` | 每次都执行抓取、计算并更新 CSV（包括当天已成功推送的情况），不发送微信、不写入或覆盖当日成功状态 |
 | `--force` | 忽略今日已成功执行的记录，强制运行一次 |
 | `--test-push` | 仅发送一条标注为测试的消息以验证推送通道连通性，不写入成功状态，不影响当日正式日报 |
 | `--quiet` | 关闭 stdout 输出（用于 Linux cron 或静默后台调用，应用日志仍正常记入 `electricity.log`） |
@@ -183,14 +189,14 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 | `sc_sender.py` | 消息格式化与 Server酱 Turbo API 推送，带出口链支持与 SendKey 遮蔽 |
 | `weather.py` | 气温采集：Open-Meteo 历史与当天气温，失败软降级，不阻断主流程 |
 | `data_store.py` | 数据持久化：CSV 读写、自动去重与气温补全，支持 `SZU_REPORTER_DIR` 测试隔离 |
-| `charts.py` | 图表与预测：QuickChart 折线图、稳健日耗中位数预测与波动范围计算 |
+| `charts.py` | 图表与预测：QuickChart 折线图、最近 3 个有效日耗的中位数预测与波动范围计算；空数据时跳过图表 |
 | `analysis.py` | 用电规律分析：工作日 vs 周末、周均、月度汇总、气温相关性系数 |
-| `config_store.py` | 配置管理：读取、写入、模板生成、出口参数校验 |
+| `config_store.py` | 配置管理：读取、写入、模板生成、字段类型与出口参数校验；损坏配置转为可读错误 |
 | `config_gui.py` | Windows 配置 GUI 对话框（Tkinter） |
 | `buildings.py` | 楼栋 ID 到楼栋名映射表 |
 | `run-once.sh` | Linux 定时任务包装脚本：出口自愈、日志轮转、硬超时与退出码透传 |
 | `deploy/` | 部署与运维工具：专用出口管理、cron 安装、板端与远程安装脚本 |
-| `tests/` | 自动化测试套件：81 项涵盖网络出口、重试、爬虫、去重状态机、异常隔离与退出码 |
+| `tests/` | 自动化测试套件：115 项涵盖网络出口、重试、爬虫、去重状态机、异常隔离、退出码、跨日耗电、趋势预测、常驻退出、配置校验与单日推送 |
 | `docs/` | 验证记录与运维归档（包含 2026-10-09 实测与排障记录） |
 | `install_scheduled_task.ps1` | Windows 登录及每日任务计划安装脚本 |
 | `uninstall_scheduled_task.ps1` | Windows 任务计划卸载脚本 |
@@ -204,5 +210,6 @@ bash ~/.local/lib/szu-egress/stop.sh    # 停止专用出口（回滚用）
 - `client` 值（内网 IP）可能会发生变化，查询失败时重新抓包更新即可。
 - Server酱 Turbo 免费版有每日推送配额限制。
 - 每日去重状态保存在 `last_success_date.txt`，失败信息保存在 `last_error.txt`（成功后自动归档为 `last_error.resolved.txt`）。
+- 多日无抄表记录时，区间总耗电会按实际相隔天数折算为日均用电量记录，不会全部算到某一天。
 - **已知限制（POST 超时与跨周期重试）**：因 Server酱 Turbo API 不支持客户端幂等凭据，若推送时遭遇 `ReadTimeout`（请求发出但等待服务商确认超时），程序单次内严禁即时重试与出口轮转，以避免配额耗尽与消息风暴；跨周期（后续 cron 重试）按 At-Least-Once 保障不漏报，若前一次超时实际已由微信送达，跨周期重试可能产生重复通知。
-- 缺少 `config.json` 时会自动生成模板，填写后重新运行即可。
+- 缺少 `config.json` 时会自动生成模板；配置损坏或字段非法时会输出具体错误并以配置错误码退出。
