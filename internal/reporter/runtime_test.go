@@ -27,6 +27,7 @@ func fixture(t *testing.T) *app {
 	c.Retries = 1
 	return &app{dir: t.TempDir(), cfg: c, log: log.New(io.Discard, "", 0)}
 }
+
 func TestConfig(t *testing.T) {
 	a := fixture(t)
 	p := a.path("config.json")
@@ -56,7 +57,7 @@ func TestConfig(t *testing.T) {
 		}
 	}
 	os.WriteFile(p, []byte(`{ // legacy
- "room_name":"101","room_id":"8092","client":"abc","proxy_url":"http://a:b@host:83","custom":"a\"//b","city":"x"
+ "room_name":"101","room_id":"8092","client":"abc","proxy_url":"http://a:b@host:83","custom":"a\"//b","city":"x","proxy_fallback_url":null
  }`), 0600)
 	c, e := readConfig(p)
 	if e != nil || c.validate() != nil || c.Hour != 9 || c.Interval != 14 || c.Proxy != "http://a:b@host:83" {
@@ -66,10 +67,11 @@ func TestConfig(t *testing.T) {
 		t.Fatal(e)
 	}
 	c, e = readConfig(p)
-	if e != nil || c.extra["city"] != nil || string(c.extra["custom"]) != `"a\"//b"` {
+	if e != nil || c.Fallback != "" || c.extra["city"] != nil || string(c.extra["custom"]) != `"a\"//b"` {
 		t.Fatal(e, c.extra)
 	}
 }
+
 func TestReport(t *testing.T) {
 	var pushes, reads atomic.Int32
 	var fail atomic.Bool
@@ -134,6 +136,7 @@ func TestReport(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
 func TestLegacyState(t *testing.T) {
 	a := fixture(t)
 	p := a.path(stateName)
@@ -161,6 +164,7 @@ func TestLegacyState(t *testing.T) {
 		t.Fatal("lost memory receipt")
 	}
 }
+
 func TestCLI(t *testing.T) {
 	a := fixture(t)
 	t.Setenv("SZU_REPORTER_DIR", a.dir)
@@ -192,6 +196,7 @@ func TestCLI(t *testing.T) {
 		t.Fatal("lock")
 	}
 }
+
 func TestSchedule(t *testing.T) {
 	for i := 0; i < 24; i++ {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
@@ -203,6 +208,7 @@ func TestSchedule(t *testing.T) {
 		})
 	}
 }
+
 func TestRetrySemantics(t *testing.T) {
 	for _, code := range []int{400, 401, 403, 404, 408, 425, 429, 500, 502, 503} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
@@ -222,6 +228,7 @@ func TestRetrySemantics(t *testing.T) {
 		})
 	}
 }
+
 func TestLostResponseAndSecrets(t *testing.T) {
 	a := fixture(t)
 	var logs bytes.Buffer
@@ -241,6 +248,7 @@ func TestLostResponseAndSecrets(t *testing.T) {
 		t.Fatal(err, logs.String(), calls.Load())
 	}
 }
+
 func TestLegacyURL(t *testing.T) {
 	a := fixture(t)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -257,5 +265,18 @@ func TestLegacyURL(t *testing.T) {
 	}
 	if _, e := os.Stat(filepath.Join(a.dir, stateName)); !os.IsNotExist(e) {
 		t.Fatal("test wrote state")
+	}
+}
+
+func TestPreviewHonorsDryRun(t *testing.T) {
+	a := fixture(t)
+	edited := a.cfg
+	edited.Room = "999"
+	for _, cliDry := range []bool{true, false} {
+		edited.Dry = !cliDry
+		err := a.previewPush(t.Context(), cliDry)(edited)
+		if err == nil || !strings.Contains(err.Error(), "演练模式") || a.cfg.Room == edited.Room || a.cfg.Dry {
+			t.Fatalf("dry-run preview changed running settings or attempted push: %v", err)
+		}
 	}
 }

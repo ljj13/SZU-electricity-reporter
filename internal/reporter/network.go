@@ -40,6 +40,7 @@ func routes(spec string) []string {
 	}
 	return result
 }
+
 func (c Config) proxy(name string) string {
 	if name == "proxy" {
 		if c.Proxy == "" {
@@ -151,6 +152,7 @@ func (a *app) request(ctx context.Context, q query) ([]byte, error) {
 	}
 	return nil, last
 }
+
 func (a *app) crawl(ctx context.Context, now time.Time) ([]Row, error) {
 	c := a.cfg
 	form := url.Values{"hiddenType": {""}, "isHost": {"0"}, "beginTime": {now.AddDate(0, 0, 1-c.Interval).Format(day)}, "endTime": {now.Format(day)}, "type": {"2"}, "client": {c.Client}, "roomId": {c.Building}, "roomName": {c.Room}, "building": {""}}
@@ -160,6 +162,7 @@ func (a *app) crawl(ctx context.Context, now time.Time) ([]Row, error) {
 	}
 	return parseTable(data)
 }
+
 func (a *app) temperatures(ctx context.Context) map[string]float64 {
 	vals := url.Values{"latitude": {"22.5333"}, "longitude": {"113.9298"}, "daily": {"temperature_2m_max"}, "timezone": {"Asia/Shanghai"}, "past_days": {strconv.Itoa(min(92, a.cfg.Interval))}, "forecast_days": {"1"}}
 	data, e := a.request(ctx, query{endpoint: a.urls.weather + "?" + vals.Encode(), route: a.cfg.WeatherRoute, tries: 1})
@@ -181,6 +184,7 @@ func (a *app) temperatures(ctx context.Context) map[string]float64 {
 	}
 	return out
 }
+
 func (a *app) send(ctx context.Context, title, detail string) error {
 	key := strings.TrimSpace(a.cfg.Key)
 	if validURL(key) {

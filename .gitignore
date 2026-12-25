@@ -27,3 +27,6 @@ deploy/config.yaml
 deploy/mihomo
 last_success_date.txt.receipt
 .install.lock
+
+/szu-reporter
+/szu-reporter.exe

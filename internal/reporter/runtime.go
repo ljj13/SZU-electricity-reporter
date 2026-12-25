@@ -45,6 +45,7 @@ func (a *app) done(date string) bool {
 	}
 	return false
 }
+
 func (a *app) confirm(now time.Time, title string) {
 	date := now.Format(day)
 	a.last = date
@@ -60,12 +61,14 @@ func (a *app) confirm(now time.Time, title string) {
 	}
 	os.Rename(a.path("last_error.txt"), a.path("last_error.resolved.txt"))
 }
+
 func (a *app) record(e error) {
 	a.log.Print(e)
 	if err := atomicWrite(a.path("last_error.txt"), []byte("time: "+time.Now().Format(time.DateTime)+"\nerror: "+e.Error()+"\n")); err != nil {
 		a.log.Print("错误记录无法写入")
 	}
 }
+
 func (a *app) run(ctx context.Context, now time.Time, force bool) error {
 	c := a.cfg
 	if !c.Dry && !force && a.done(now.Format(day)) {
@@ -101,6 +104,16 @@ func (a *app) run(ctx context.Context, now time.Time, force bool) error {
 	a.log.Print("已发送至微信")
 	return nil
 }
+
+// Keep edits and the command-line dry-run override local to the test request.
+func (a *app) previewPush(ctx context.Context, dry bool) func(Config) error {
+	return func(v Config) error {
+		v.Dry = dry || v.Dry
+		probe := app{cfg: v, log: a.log, urls: a.urls}
+		return probe.test(ctx)
+	}
+}
+
 func (a *app) test(ctx context.Context) error {
 	if a.cfg.Dry || a.cfg.Key == "" {
 		return errors.New("演练模式或未配置 SendKey，不能测试推送")
@@ -108,6 +121,7 @@ func (a *app) test(ctx context.Context) error {
 	host, _ := os.Hostname()
 	return a.send(ctx, "【测试】电费推送链路连通性测试", fmt.Sprintf("这是一条人工触发的链路测试消息，不是当日电费日报。\n\n- 触发时间：%s\n- 设备：%s\n- 位置：%s%s\n- 出口链：%s", time.Now().Format(time.DateTime), host, buildings[a.cfg.Building], a.cfg.Room, a.cfg.PushRoute))
 }
+
 func nextRun(now time.Time, hour int) time.Time {
 	next := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
 	if !next.After(now) {
@@ -201,7 +215,7 @@ func Main(args []string) int {
 		return 2
 	}
 	if *edit || (runtime.GOOS == "windows" && !*quiet && c.validate() != nil && len(args) == 0) {
-		run, err := configure(&c, path, func(v Config) error { a.cfg = v; return a.test(ctx) })
+		run, err := configure(&c, path, a.previewPush(ctx, *dry))
 		if err != nil {
 			a.log.Print(err)
 			alert(err, *quiet)
@@ -224,6 +238,7 @@ func Main(args []string) int {
 	}
 	c.Dry = c.Dry || *dry
 	a.cfg = c
+	a.log.Printf("网络出口 内网=direct 推送=%s 天气=%s", c.PushRoute, c.WeatherRoute)
 	if *test {
 		if c.Dry || c.Key == "" {
 			a.log.Print("测试推送需要关闭演练并配置 SendKey")

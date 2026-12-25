@@ -24,6 +24,7 @@ func ui(name string, args ...uintptr) uintptr {
 	result, _, _ := user32.NewProc(name).Call(args...)
 	return result
 }
+
 func attachConsole() {
 	kernel.NewProc("AttachConsole").Call(0xffffffff)
 	if _, err := os.Stdout.Stat(); err != nil {
@@ -33,10 +34,12 @@ func attachConsole() {
 		}
 	}
 }
+
 func text(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 func notice(owner uintptr, body string) {
 	windows.MessageBox(windows.HWND(owner), text(body), text("SZU 宿舍电量提醒"), 0)
 }
+
 func alert(e error, quiet bool) {
 	if !quiet {
 		notice(0, e.Error())
@@ -50,6 +53,7 @@ type windowClass struct {
 	instance, icon, cursor, background uintptr
 	menu, name                         *uint16
 }
+
 type winMessage struct {
 	hwnd      uintptr
 	id        uint32

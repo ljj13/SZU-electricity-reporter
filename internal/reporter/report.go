@@ -163,12 +163,14 @@ func chart(rows []Row, cost bool) string {
 	data, _ := json.Marshal(object{"type": "line", "data": object{"labels": labels, "datasets": sets}, "options": object{"title": object{"display": true, "text": title}, "scales": object{"yAxes": axes}}})
 	return "https://quickchart.io/chart?c=" + strings.ReplaceAll(url.QueryEscape(string(data)), "+", "%20")
 }
+
 func display(v *float64) string {
 	if v == nil {
 		return "-"
 	}
 	return fmt.Sprintf("%.2f", *v)
 }
+
 func message(c Config, rows []Row, analysis string) (string, string) {
 	title := "暂无法预测充值时间"
 	detail := "有效日耗数据不足"

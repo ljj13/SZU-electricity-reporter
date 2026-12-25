@@ -66,6 +66,9 @@ func readConfig(path string) (Config, error) {
 	if !utf8.Valid(b) || json.Unmarshal(b, &c.extra) != nil || c.extra == nil {
 		return c, errors.New("config.json 必须为 UTF-8 JSON 对象")
 	}
+	if string(c.extra["proxy_fallback_url"]) == "null" {
+		c.Fallback = ""
+	}
 	known, _ := json.Marshal(c)
 	var fields map[string]json.RawMessage
 	json.Unmarshal(known, &fields)
@@ -85,6 +88,7 @@ func readConfig(path string) (Config, error) {
 	}
 	return c, nil
 }
+
 func (c Config) save(path string) error {
 	b, e := json.Marshal(c)
 	if e != nil {
@@ -103,6 +107,7 @@ func (c Config) save(path string) error {
 	}
 	return atomicWrite(path, append(b, '\n'))
 }
+
 func (c Config) validate() error {
 	for k, v := range map[string]string{"room_name": c.Room, "room_id": c.Building, "client": c.Client} {
 		if strings.TrimSpace(v) == "" {
@@ -136,6 +141,7 @@ func (c Config) validate() error {
 	}
 	return nil
 }
+
 func validURL(s string) bool {
 	u, e := url.Parse(s)
 	return e == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""

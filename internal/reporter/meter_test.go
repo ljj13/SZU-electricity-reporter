@@ -62,6 +62,7 @@ func TestPythonParity(t *testing.T) {
 		t.Fatal(n, scanner.Err())
 	}
 }
+
 func TestHistory(t *testing.T) {
 	now := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	path := t.TempDir() + "/electricity_history.csv"
@@ -93,6 +94,7 @@ func TestHistory(t *testing.T) {
 		t.Fatal("missing corrupt copy")
 	}
 }
+
 func TestCorruptCSV(t *testing.T) {
 	for _, s := range []string{"", "bad", "date,rest,cost\n2025-01-01,NaN,2", "date,rest,cost\n2025-02-30,1,2", "date,rest,cost\n2025-01-01,10", "date,rest,cost,interval_days\n2025-01-01,2,1,-1"} {
 		p := t.TempDir() + "/history.csv"
@@ -106,6 +108,7 @@ func TestCorruptCSV(t *testing.T) {
 		}
 	}
 }
+
 func TestAnalysis(t *testing.T) {
 	rows := calculate(map[string]reading{"2024-02-28": {100, 0}, "2024-03-02": {70, 0}, "2024-03-03": {60, 0}, "2024-03-04": {50, 0}})
 	for i := range rows {
@@ -131,6 +134,7 @@ func TestAnalysis(t *testing.T) {
 		}
 	}
 }
+
 func TestSingleAndDuplicate(t *testing.T) {
 	if _, e := parseTable([]byte("<html>error</html>")); e == nil {
 		t.Fatal("no data")

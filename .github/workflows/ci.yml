@@ -24,6 +24,12 @@ jobs:
       - run: go test -count=1 -cover ./...
       - if: runner.os == 'Linux'
         run: go test -race ./...
+      - if: runner.os == 'Linux'
+        name: Check desktop configuration form
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y tk xvfb xauth
+          SZU_TEST_GUI=1 xvfb-run -a go test -timeout 30s -run TestDesktopForm ./internal/reporter
       - if: runner.os == 'Windows'
         name: Check scripts and native configuration window
         shell: pwsh

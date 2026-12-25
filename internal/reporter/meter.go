@@ -25,6 +25,7 @@ func number(s string) (float64, bool) {
 	n, e := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(s), ",", ""), 64)
 	return n, e == nil && finite(n)
 }
+
 func dateIn(s string) string {
 	for i := 0; i+10 <= len(s); i++ {
 		if s[i+4] == '-' && s[i+7] == '-' {
@@ -93,6 +94,7 @@ func parseTable(data []byte) ([]Row, error) {
 	}
 	return calculate(meter), nil
 }
+
 func daysBetween(start, end string) int {
 	a, _ := time.Parse(day, start)
 	b, _ := time.Parse(day, end)
@@ -133,6 +135,7 @@ func median(x []float64) float64 {
 	sort.Float64s(x)
 	return (x[(len(x)-1)/2] + x[len(x)/2]) / 2
 }
+
 func predict(rows []Row, reserve float64) *forecast {
 	var rates []float64
 	for _, r := range rows {

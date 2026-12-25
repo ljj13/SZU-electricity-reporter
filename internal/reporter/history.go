@@ -74,6 +74,7 @@ func parseHistory(raw []byte, now time.Time) ([]Row, error) {
 	}
 	return rows, nil
 }
+
 func loadHistory(path string, now time.Time) ([]Row, []byte, error) {
 	raw, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
@@ -102,12 +103,14 @@ func loadHistory(path string, now time.Time) ([]Row, []byte, error) {
 	}
 	return rows, backup, nil
 }
+
 func decimal(n *float64) string {
 	if n == nil {
 		return "-"
 	}
 	return strconv.FormatFloat(*n, 'f', -1, 64)
 }
+
 func encodeHistory(rows []Row) ([]byte, error) {
 	var b bytes.Buffer
 	w := csv.NewWriter(&b)
@@ -123,6 +126,7 @@ func encodeHistory(rows []Row) ([]byte, error) {
 	w.Flush()
 	return b.Bytes(), w.Error()
 }
+
 func updateHistory(path string, now time.Time, latest []Row, temps map[string]float64) ([]Row, error) {
 	old, raw, e := loadHistory(path, now)
 	if e != nil {
