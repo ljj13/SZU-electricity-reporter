@@ -1,0 +1,28 @@
+name: Windows package
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python -m unittest discover -s tests -t .
+      - run: python -m PyInstaller --onefile --noconsole --name szu-electricity-reporter --hidden-import tkinter main.py
+      - name: Check executable
+        shell: pwsh
+        run: |
+          $result = Start-Process dist/szu-electricity-reporter.exe -ArgumentList '--version' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'Executable check failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/szu-electricity-reporter.exe
+          if-no-files-found: error
