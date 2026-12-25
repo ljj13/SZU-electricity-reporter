@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,7 +22,7 @@ func tryLock(f *os.File) (bool, error) {
 func attachConsole()    {}
 func alert(error, bool) {}
 func configure(c *Config, path string, test func(Config) error) (bool, error) {
-	if os.Getenv("DISPLAY") != "" || runtime.GOOS == "darwin" {
+	if os.Getenv("DISPLAY") != "" {
 		if shell, err := exec.LookPath("tclsh"); err == nil {
 			run, err := editDesktop(c, path, shell)
 			var status *exec.ExitError

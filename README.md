@@ -5,8 +5,8 @@
 ## 从 Python 版升级
 
 1. 退出旧程序，备份原目录，尤其是 `config.json`、`electricity_history.csv` 和 `last_success_date.txt*`。
-2. 从 [main-go 构建记录](https://github.com/ljj13/SZU-electricity-reporter/actions/workflows/ci.yml?query=branch%3Amain-go) 下载成功构建的 `szu-reporter` 附件，解压后只需取对应平台的文件。源码构建方式见下方。
-3. 将程序放进旧配置所在的可写目录。Windows 文件改名为 `szu-reporter.exe`，Linux 和 macOS 改名为 `szu-reporter` 并执行 `chmod +x szu-reporter`。程序按可执行文件所在目录查找配置、日志和历史记录。
+2. 从 [GitHub Releases](https://github.com/ljj13/SZU-electricity-reporter/releases) 下载相应架构的 Windows ZIP 或 Linux tar.gz，核对 SHA256SUMS 后解压。也可单独下载可执行文件。
+3. 将程序放进旧配置所在的可写目录。Windows 文件改名为 `szu-reporter.exe`，Linux 改名为 `szu-reporter` 并执行 `chmod +x szu-reporter`。程序按可执行文件所在目录查找配置、日志和历史记录。
 4. 先执行 `--dry-run --once` 核对日志，再替换启动项。Windows 使用下方任务脚本重新注册。Linux 使用新版部署脚本或更新手工 cron 命令。请勿同时运行两套定时任务。
 
 兼容 v1 的 JSON 行注释、未知配置字段、旧版 SendKey URL、纯日期或 JSON 成功记录和备用日期凭据。旧 CSV 缺少 `interval_days` 时按相邻日期计算跨度，仅有月日的日期按当前月份推断年份。写入前保留上一版 `.csv.bak`，恢复有效备份时将损坏原件保存在 `.csv.corrupt`。旧版日志若曾外发，建议更换 SendKey。
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\uninstall_scheduled_ta
 
 第二条仅用于卸载。旧的 VBS 启动方式仍可使用 `deploy/windows/start_silent.vbs`。
 
-### Linux 和 macOS
+### Linux
 
 ```bash
 ./szu-reporter --configure        # 打开配置窗口，无桌面时生成缺失的模板
@@ -35,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\uninstall_scheduled_ta
 ./szu-reporter --once
 ```
 
-Linux 支持 amd64、arm64、armv7，macOS 支持 amd64 和 arm64。二进制为未签名构建，请先核对 SHA256SUMS。
+Linux 支持 amd64、arm64、armv7。二进制为未签名构建，请先核对 SHA256SUMS。
 
 ### Linux 单板机部署
 
@@ -101,7 +101,7 @@ Windows 远程部署前将下载的 Linux 文件保留原名放进项目 `dist/`
 | `--force` | 忽略今日已成功执行的记录，强制运行一次 |
 | `--test-push` | 仅发送一条标注为测试的消息以验证推送通道连通性，不写入成功状态，不影响当日正式日报 |
 | `--quiet` | 关闭 stdout 输出（用于 Linux cron 或静默后台调用，应用日志仍正常记入 `electricity.log`） |
-| `--configure` | Windows 打开原生配置窗口，Linux 和 macOS 桌面可选用系统 Tcl/Tk 8.5+（tclsh），不可用时创建缺失的模板并显示路径 |
+| `--configure` | Windows 打开原生配置窗口，Linux 桌面可选用系统 Tcl/Tk 8.5+（tclsh），不可用时创建缺失的模板并显示路径 |
 
 退出码为 0 表示完成或跳过，1 为任务失败，2 为配置或参数错误，3 为测试推送失败。`--dry-run` 与 `--test-push` 互斥。使用 `remind_daily` 常驻时启动立即运行一次，之后在本地时间指定整点运行。单实例锁与 v1 共用。
 
@@ -113,7 +113,7 @@ Windows 远程部署前将下载的 Linux 文件保留原名放进项目 `dist/`
 go test ./...
 go vet ./...
 go build -trimpath -ldflags="-s -w" -o szu-reporter ./cmd/szu-reporter
-bash deploy/build.sh             # 生成七个平台的文件与 SHA256SUMS
+bash deploy/build.sh             # 生成五个目标的文件与 SHA256SUMS
 bash deploy/test-install.sh      # 在 Linux x86-64 运行隔离部署测试
 ```
 
