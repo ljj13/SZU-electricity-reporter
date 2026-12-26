@@ -17,7 +17,10 @@ import (
 	"time"
 )
 
-const Version = "2.0.0"
+const Version = "2.0.1"
+
+var errCancelled = errors.New("已取消配置")
+
 const stateName = "last_success_date.txt"
 
 type app struct {
@@ -49,7 +52,7 @@ func (a *app) done(date string) bool {
 func (a *app) confirm(now time.Time, title string) {
 	date := now.Format(day)
 	a.last = date
-	data, _ := json.MarshalIndent(object{"date": date, "ok": true, "sent_at": now.Format(time.DateTime), "location": buildings[a.cfg.Building] + a.cfg.Room, "title": title}, "", "  ")
+	data, _ := json.MarshalIndent(object{"date": date, "ok": true, "sent_at": time.Now().In(now.Location()).Format(time.DateTime), "location": buildings[a.cfg.Building] + a.cfg.Room, "title": title}, "", "  ")
 	r := atomicWrite(a.path(stateName+".receipt"), []byte(date+"\n"))
 	s := atomicWrite(a.path(stateName), append(data, '\n'))
 	if r != nil || s != nil {
@@ -86,7 +89,7 @@ func (a *app) run(ctx context.Context, now time.Time, force bool) error {
 		}
 		a.log.Printf("%s 用电 %s 剩余 %s 充值 %s", r.Date, display(r.Cost), display(r.Rest), display(r.Charge))
 	}
-	history, e := updateHistory(a.path("electricity_history.csv"), now, rows, temps)
+	history, e := updateHistory(a.path("electricity_history.csv"), now, rows, temps, a.log.Printf)
 	if e != nil {
 		a.log.Printf("历史读写异常，保留原数据: %v", e)
 	}
@@ -165,6 +168,7 @@ func Main(args []string) int {
 	test := fs.Bool("test-push", false, "发送测试消息，不影响日报")
 	once := fs.Bool("once", false, "执行一次后退出")
 	quiet := fs.Bool("quiet", false, "仅写文件日志")
+	selfCheck := fs.Bool("self-check", false, "离线检查配置、历史文件和抄表计算")
 	edit := fs.Bool("configure", false, "配置宿舍及推送参数")
 	if e := fs.Parse(args); e == flag.ErrHelp {
 		return 0
@@ -182,6 +186,9 @@ func Main(args []string) int {
 			return 1
 		}
 		dir = filepath.Dir(exe)
+	}
+	if *selfCheck {
+		return offlineCheck(dir)
 	}
 	a := &app{dir: dir, urls: production}
 	var out io.Writer = dailyLog(a.path("electricity.log"))
@@ -215,7 +222,10 @@ func Main(args []string) int {
 		return 2
 	}
 	if *edit || (runtime.GOOS == "windows" && !*quiet && c.validate() != nil && len(args) == 0) {
-		run, err := configure(&c, path, a.previewPush(ctx, *dry))
+		run, err := configure(&c, path, a.previewPush(ctx, *dry), *quiet)
+		if errors.Is(err, errCancelled) {
+			return 2
+		}
 		if err != nil {
 			a.log.Print(err)
 			alert(err, *quiet)
@@ -268,4 +278,29 @@ func Main(args []string) int {
 		case <-time.After(time.Until(next)):
 		}
 	}
+}
+
+// Read only. Never restore backups, acquire production locks or contact services.
+func offlineCheck(dir string) int {
+	c, err := readConfig(filepath.Join(dir, "config.json"))
+	if err == nil {
+		err = c.validate()
+	}
+	if err != nil && !os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "electricity_history.csv"))
+	if err == nil {
+		_, err = parseHistory(raw, time.Now())
+	}
+	if err != nil && !os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	rows, err := parseTable([]byte("<tr><td>40</td><td>0</td><td>50</td><td>2026-01-01</td></tr><tr><td>44</td><td>6</td><td>60</td><td>2026-01-03</td></tr>"))
+	if err != nil || len(rows) != 2 || rows[1].Cost == nil || *rows[1].Cost != 3 {
+		return 1
+	}
+	return 0
 }

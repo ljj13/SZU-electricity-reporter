@@ -94,6 +94,7 @@ func analyze(rows []Row) string {
 	var b strings.Builder
 	b.WriteString("**用电规律分析**\n\n")
 	if we.n*wd.n != 0 {
+		compare(&b, "周末", "工作日", we.mean(), wd.mean())
 		fmt.Fprintf(&b, "- 周末 %.1f 度/天，工作日 %.1f 度/天\n", we.mean(), wd.mean())
 	}
 	fmt.Fprintf(&b, "- 最近 %d 天平均用电 **%.1f** 度/天\n- 用电最高：%s（%.1f 度）\n- 用电最低：%s（%.1f 度）\n", recent.n, recent.mean(), peakDate, peak, minDate, low)
@@ -115,6 +116,7 @@ func analyze(rows []Row) string {
 			b.WriteString("- 气温或用电量无变化，暂无法计算相关性\n")
 		}
 		if hot.n*cool.n > 0 {
+			compare(&b, "高温日", "凉爽日", hot.mean(), cool.mean())
 			fmt.Fprintf(&b, "- 高温日（≥30°C）%.1f 度/天，凉爽日（<25°C）%.1f 度/天\n", hot.mean(), cool.mean())
 		}
 	}
@@ -196,4 +198,15 @@ func message(c Config, rows []Row, analysis string) (string, string) {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", r.Date[5:], display(r.Temp), display(r.Cost), display(r.Rest), display(r.Charge))
 	}
 	return title, b.String()
+}
+
+func compare(b *strings.Builder, left, right string, x, y float64) {
+	if x < y {
+		left, right, x, y = right, left, y, x
+	}
+	if x-y > 1 {
+		fmt.Fprintf(b, "- %s比%s多用 **%.1f** 度/天\n", left, right, x-y)
+	} else {
+		fmt.Fprintf(b, "- %s与%s用电接近\n", left, right)
+	}
 }

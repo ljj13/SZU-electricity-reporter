@@ -35,4 +35,6 @@ for arch in amd64 arm64 armv7; do
  mv "$stage/$name.tar.gz" dist/
  assets+=("$name" "$name.tar.gz")
 done
+bash deploy/build-deb.sh
+assets+=(szu-reporter-linux-{amd64,arm64,armhf}.deb)
 (cd dist && sha256sum "${assets[@]}" > SHA256SUMS)

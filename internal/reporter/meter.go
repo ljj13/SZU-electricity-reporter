@@ -29,7 +29,7 @@ func number(s string) (float64, bool) {
 func dateIn(s string) string {
 	for i := 0; i+10 <= len(s); i++ {
 		if s[i+4] == '-' && s[i+7] == '-' {
-			if _, e := time.Parse(day, s[i:i+10]); e == nil {
+			if strings.Trim(s[i:i+4]+s[i+5:i+7]+s[i+8:i+10], "0123456789") == "" {
 				return s[i : i+10]
 			}
 		}
@@ -81,6 +81,9 @@ func parseTable(data []byte) ([]Row, error) {
 					rest, r := number(cells[i-3])
 					_, u := number(cells[i-2])
 					p, b := number(cells[i-1])
+					if _, err := time.Parse(day, d); err != nil && r && u && b {
+						return nil, errors.New("抄表日期非法，已停止本次日报")
+					}
 					if r && u && b {
 						meter[d] = reading{rest, p}
 					}

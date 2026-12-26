@@ -69,13 +69,13 @@ func windowText(h uintptr) string {
 	return strings.TrimSpace(windows.UTF16ToString(buf))
 }
 
-func configure(c *Config, path string, test func(Config) error) (bool, error) {
+func configure(c *Config, path string, test func(Config) error, quiet bool) (bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	inst, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	var fields [7]uintptr
 	var daily, dry uintptr
-	var run bool
+	var run, saved bool
 	var testing bool
 	result := make(chan error, 1)
 	var choices []string
@@ -147,6 +147,7 @@ func configure(c *Config, path string, test func(Config) error) (bool, error) {
 				notice(h, e.Error())
 				return 0
 			}
+			saved = true
 			*c = v
 			run = id == 102
 			notice(h, "配置已保存到 "+path)
@@ -226,5 +227,8 @@ func configure(c *Config, path string, test func(Config) error) (bool, error) {
 		}
 	}
 	runtime.KeepAlive(&m)
+	if !saved {
+		return false, errCancelled
+	}
 	return run, nil
 }

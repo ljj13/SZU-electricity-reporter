@@ -9,7 +9,7 @@ $taskName = 'SZU Electricity Reporter'
 $projectDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $ExePath) { $ExePath = Join-Path $projectDir 'szu-reporter.exe' }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
-$action = New-ScheduledTaskAction -Execute $ExePath -Argument '--once' -WorkingDirectory (Split-Path -Parent $ExePath)
+$action = New-ScheduledTaskAction -Execute $ExePath -Argument '--once --quiet' -WorkingDirectory (Split-Path -Parent $ExePath)
 
 $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $triggers = @(

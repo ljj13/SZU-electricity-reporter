@@ -21,7 +21,7 @@ func tryLock(f *os.File) (bool, error) {
 
 func attachConsole()    {}
 func alert(error, bool) {}
-func configure(c *Config, path string, test func(Config) error) (bool, error) {
+func configure(c *Config, path string, test func(Config) error, quiet bool) (bool, error) {
 	if os.Getenv("DISPLAY") != "" {
 		if shell, err := exec.LookPath("tclsh"); err == nil {
 			run, err := editDesktop(c, path, shell)
@@ -36,7 +36,9 @@ func configure(c *Config, path string, test func(Config) error) (bool, error) {
 			return false, err
 		}
 	}
-	fmt.Println("请编辑配置文件", path)
+	if !quiet {
+		fmt.Println("请编辑配置文件", path)
+	}
 	return false, nil
 }
 
@@ -63,7 +65,7 @@ func editDesktop(c *Config, path, shell string) (bool, error) {
 			return false, err
 		}
 		if len(b) == 0 {
-			return false, nil
+			return false, errCancelled
 		}
 		parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n"), "\n")
 		if len(parts) != 10 || (parts[0] != "run" && parts[0] != "save") {

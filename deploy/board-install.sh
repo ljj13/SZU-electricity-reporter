@@ -93,6 +93,7 @@ done
 cd "$APP_DIR"
 ./szu-reporter --version
 ./szu-reporter --help >/dev/null
+SZU_REPORTER_DIR="$APP_DIR" ./szu-reporter --self-check
 "$EGRESS_DIR/install.sh"
 APP_DIR="$APP_DIR" EGRESS_DIR="$EGRESS_DIR" bash "$APP_DIR/deploy/install-cron.sh"
 trap - EXIT INT TERM HUP

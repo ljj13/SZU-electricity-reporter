@@ -72,6 +72,31 @@ func readConfig(path string) (Config, error) {
 	known, _ := json.Marshal(c)
 	var fields map[string]json.RawMessage
 	json.Unmarshal(known, &fields)
+	// encoding/json matches struct tags without regard to case. Reject
+	// aliases and duplicate keys before decoding any operational settings.
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.Token() // already validated as an object
+	seen := map[string]bool{}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return c, err
+		}
+		key := token.(string)
+		if seen[key] {
+			return c, errors.New("配置包含重复字段")
+		}
+		seen[key] = true
+		for canonical := range fields {
+			if key != canonical && strings.EqualFold(key, canonical) {
+				return c, fmt.Errorf("配置字段大小写错误，请使用 %s", canonical)
+			}
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return c, err
+		}
+	}
 	for k := range fields {
 		if string(c.extra[k]) == "null" && k != "proxy_url" && k != "proxy_fallback_url" {
 			return c, fmt.Errorf("配置 %s 不能为 null", k)

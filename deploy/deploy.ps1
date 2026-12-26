@@ -9,7 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($RemoteStage -notmatch '^[a-zA-Z0-9_./-]+$' -or $RemoteStage.Contains('..')) { throw 'Invalid staging path' }
 $repo = Split-Path -Parent $PSScriptRoot
-$options = @('-o','BatchMode=yes')
+$legacyKey = Join-Path $HOME '.ssh/id_ed25519_eaidk310_codex'
+if (!$KeyPath -and (Test-Path -LiteralPath $legacyKey -PathType Leaf)) { $KeyPath = $legacyKey }
+$options = @('-o','BatchMode=yes','-o','StrictHostKeyChecking=accept-new')
 if ($KeyPath) { $options += @('-i',$KeyPath) }
 $target = "$User@$Board"
 $machine = & ssh @options $target 'uname -m'

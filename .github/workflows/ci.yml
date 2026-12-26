@@ -42,7 +42,8 @@ jobs:
           }
           go build -trimpath -ldflags="-s -w -H windowsgui" -o test-ui.exe ./cmd/szu-reporter
           if ($LASTEXITCODE) { throw 'build failed' }
-          $env:SZU_REPORTER_DIR = $env:RUNNER_TEMP
+          $env:SZU_REPORTER_DIR = Join-Path $env:RUNNER_TEMP 'szu-config-test'
+          New-Item -ItemType Directory -Path $env:SZU_REPORTER_DIR -Force | Out-Null
           $proc = Start-Process .\test-ui.exe -ArgumentList '--configure' -PassThru
           try {
             for ($i=0; $i -lt 60; $i++) {
@@ -50,9 +51,14 @@ jobs:
               $proc.Refresh()
               if ($proc.HasExited -or $proc.MainWindowHandle -ne 0) { break }
             }
-            if ($proc.MainWindowTitle -notlike 'SZU*2.0.0') { throw "No settings window: $($proc.MainWindowTitle)" }
-            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) { throw 'Close failed' }
+            if ($proc.MainWindowTitle -notlike 'SZU*2.0.1') { throw "No settings window: $($proc.MainWindowTitle)" }
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 2) { throw 'Close failed' }
           } finally { if (!$proc.HasExited) { $proc.Kill() } }
+          Set-Content (Join-Path $env:SZU_REPORTER_DIR 'config.json') '{' -Encoding utf8
+          $job = Start-Process .\test-ui.exe -ArgumentList '--once --quiet' -PassThru
+          try {
+            if (!$job.WaitForExit(10000) -or $job.ExitCode -ne 2) { throw 'Background configuration error blocked' }
+          } finally { if (!$job.HasExited) { $job.Kill() } }
   build:
     runs-on: ubuntu-latest
     steps:
@@ -64,6 +70,7 @@ jobs:
           for script in deploy/*.sh; do bash -n "$script"; done
           bash deploy/build.sh
           bash deploy/test-install.sh
+          bash deploy/test-packages.sh
           cd dist
           sha256sum -c SHA256SUMS
           test "$(stat -c %s szu-reporter-windows-amd64.exe)" -lt 8388608

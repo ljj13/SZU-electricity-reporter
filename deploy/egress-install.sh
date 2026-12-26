@@ -31,14 +31,22 @@ if [ ! -x "$DIR/mihomo" ] || [ "$FORCE" = "--force-core" ]; then
 fi
 
 if [ ! -f "$DIR/config.yaml" ] || [ "$FORCE" = "--force-config" ]; then
-  SUB=$(awk -F'"' '
-    /url:[[:space:]]*"https:\/\// {
-      if (!first) first=$2
-      if ($2 ~ /subscribe/) { first=$2; exit }
+  SUB=$(awk '
+    {
+      line=$0
+      sub(/^[[:space:]]*#.*/, "", line)
+      while (match(line, /(^|[,{[:space:]])url:[[:space:]]*"https:\/\/[^"]+"/)) {
+        value=substr(line,RSTART,RLENGTH)
+        sub(/^[^"]*"/, "", value)
+        sub(/"$/, "", value)
+        if (!first) first=value
+        if (value ~ /subscribe/) { first=value; exit }
+        line=substr(line,RSTART+RLENGTH)
+      }
     }
     END {print first}
   ' "$SC_CONFIG") || exit 1
-  if [ -z "$SUB" ]; then
+  if [[ ! "$SUB" =~ ^https://[^[:space:]]+$ ]]; then
     echo "错误：无法从 $SC_CONFIG 读取订阅地址（可用 SC_CONFIG=... 指定）" >&2
     exit 1
   fi

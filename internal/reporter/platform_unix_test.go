@@ -34,3 +34,21 @@ func TestDesktopForm(t *testing.T) {
 		t.Fatal("form roundtrip failed", err)
 	}
 }
+
+func TestCancelDoesNotCreateConfig(t *testing.T) {
+	shell, err := exec.LookPath("tclsh")
+	if err != nil {
+		t.Skip("tclsh unavailable")
+	}
+	original := desktopForm
+	defer func() { desktopForm = original }()
+	desktopForm = "exit 0\n"
+	a := fixture(t)
+	p := a.path("config.json")
+	if run, err := editDesktop(&a.cfg, p, shell); run || err != errCancelled {
+		t.Fatal(run, err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

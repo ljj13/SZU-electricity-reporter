@@ -129,10 +129,13 @@ func (a *app) request(ctx context.Context, q query) ([]byte, error) {
 				}
 				last = fmt.Errorf("%s 连接失败", name)
 			} else {
-				data, readErr := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+				data, readErr := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))
 				res.Body.Close()
 				status := res.StatusCode
 				if status >= 200 && status < 300 {
+					if len(data) > 8<<20 {
+						return nil, errors.New("响应超过 8 MiB，拒绝使用截断数据")
+					}
 					if readErr == nil {
 						return data, nil
 					}
@@ -142,6 +145,9 @@ func (a *app) request(ctx context.Context, q query) ([]byte, error) {
 					}
 				} else {
 					last = fmt.Errorf("%s HTTP %d", name, status)
+					if q.push && (status == 408 || status >= 500) {
+						return nil, fmt.Errorf("%w，推送结果不确定，停止本轮重试", last)
+					}
 					if status < 500 && status != 408 && status != 425 && status != 429 {
 						return nil, last
 					}
